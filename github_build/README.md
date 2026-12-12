@@ -1,0 +1,106 @@
+# Strategiespiel-Prototyp (1300-1800)
+
+Ein rundenbasierter Strategiespiel-Prototyp, inspiriert von:
+- **Total War** fuer das Layout der Kampagnenkarte (Provinzen, Armeen, Rundenablauf)
+- **Anno** fuer Stadtverwaltung und Wirtschaft (Staedte, Doerfer, Gebaeude mit Produktionsboni)
+- **Civilization** fuer den Technologiebaum (Voraussetzungen, Forschungspunkte, Freischaltungen)
+
+Zeitlich angesiedelt zwischen 1300 und 1800 n. Chr. (drei Zeitalter:
+Spaetmittelalter, Renaissance, Fruehe Neuzeit).
+
+## Die Weltkarte
+
+Die Karte wird bei jedem Spielstart **prozedural erzeugt** (siehe
+`mapgen.py`): ein Raster aus 300 Feldern (25 x 12), davon immer genau
+**200 Landprovinzen und 100 Meeresfelder**. Ueber ein paar zufaellige
+"Kontinentzentren" plus ein einfaches Rauschfeld entstehen zusammen-
+haengende Landmassen statt zufaellig verstreuter Inseln.
+
+Die Klimazone jeder Landprovinz richtet sich nach dem Breitengrad -
+aehnlich der Erde: tropischer Regenwald am Aequator, Wueste/Savanne in
+den Subtropen (~30 Grad), gemaessigte Zone/Steppe in mittleren
+Breiten, Taiga und Tundra/Arktis an den Polen. Ein zweites Rauschfeld
+("Feuchtigkeit") sorgt dafuer, dass z. B. nicht jede subtropische
+Provinz automatisch Wueste ist, sondern manche auch Savanne.
+
+Jede Landprovinz hat **eine Stadt und 1 bis 3 Doerfer**; wie viele
+Doerfer es werden, haengt von der Provinzgroesse und der Fruchtbarkeit
+der Klimazone ab (z. B. bekommen gemaessigte/tropische Provinzen
+tendenziell mehr Doerfer als Wueste oder Tundra). Stadt- und Dorfnamen
+werden ebenfalls prozedural erzeugt.
+
+## Optik: Kartentisch
+
+Die Oberflaeche (`theme.py`) ist als historischer Kartentisch gestaltet:
+eine prozedural erzeugte Holzmaserung als Tischplatte, die Weltkarte
+liegt darauf als Pergament, und in der linken oberen Ecke des Tisches
+liegt eine Taschenuhr. Sie zeigt die aktuelle Uhrzeit deines Systems
+(also automatisch deine Zeitzone) als Zeiger-Uhr an sowie, an einem
+kleinen Anhaenger darunter, die aktuelle Jahreszahl im Spiel.
+
+Die Kampagne dauert maximal 1000 Runden, wobei zwei Runden einem Jahr
+entsprechen - das Spiel laeuft also vom Jahr 1300 bis maximal 1799.
+Wird bis dahin nicht die gesamte Karte erobert, gewinnt automatisch,
+wer zu diesem Zeitpunkt die meisten Provinzen haelt (bei Gleichstand:
+unentschieden).
+
+## Voraussetzungen
+
+- Python 3.10 oder neuer: https://www.python.org/downloads/windows/
+  (beim Installer unbedingt "Add Python to PATH" ankreuzen)
+- Pygame installieren:
+
+  ```
+  pip install pygame
+  ```
+
+## Starten
+
+Im Projektordner:
+
+```
+python main.py
+```
+
+Es oeffnet sich ein Fenster mit der Kampagnenkarte links und dem
+Bedienpanel rechts.
+
+## Steuerung
+
+- **Provinz anklicken**: auswaehlen, Infos im rechten Panel ansehen.
+- **"Armee bewegen"**: aktiviert den Bewegungsmodus; angrenzende
+  Provinzen werden gruen markiert. Zielprovinz anklicken, um die
+  Armee dorthin zu bewegen. Gehoert sie einem Gegner, kommt es zum
+  automatisch berechneten Kampf. Rechte Maustaste bricht den Modus ab.
+- **Gebaeude-Buttons**: erscheinen, sobald die Technologie dafuer
+  erforscht ist und du genug Gold hast.
+- **Technologie-Buttons**: starten die Forschung; der Fortschritt
+  wird jede Runde automatisch erhoeht (abhaengig vom Forschungs-
+  Einkommen deiner Staedte).
+- **"Runde beenden"**: schliesst deinen Zug ab. Die KI (rotes Reich)
+  zieht danach automatisch (Forschung, Bauen, gelegentliche Angriffe).
+
+## Projektstruktur
+
+- `game_data.py` - alle Spieldaten: Zeitalter, Technologiebaum,
+  Gebaeude, Provinzen/Kampagnenkarte. Hier ergaenzt du am einfachsten
+  neue Inhalte, ohne Code-Logik anfassen zu muessen.
+- `models.py` - Datenklassen (Stadt, Armee, Provinz, Spieler) ohne
+  Pygame-Abhaengigkeit.
+- `game.py` - die Spielregeln: Einkommen, Forschung, Bauen, Bewegung,
+  Kampf, Rundenwechsel, einfache KI.
+- `main.py` - die Pygame-Oberflaeche (Zeichnen, Mausklicks).
+- `test_game.py` - automatisierte Tests der Spiellogik
+  (`python test_game.py`).
+
+## Naechste sinnvolle Ausbaustufen
+
+1. Mehr Provinzen / eine groessere Karte, evtl. mit echtem Hexraster.
+2. Mehrere Einheitentypen (z. B. Infanterie, Kavallerie, spaeter
+   Kanonen durch die Technologie "Schwarzpulver").
+3. Bevoelkerungswachstum, das von der Nahrungsproduktion abhaengt.
+4. Handel zwischen Provinzen/Spielern.
+5. Speichern und Laden des Spielstands (z. B. als JSON).
+6. Als eigenstaendige Windows-exe packen, z. B. mit PyInstaller:
+   `pip install pyinstaller` und dann
+   `pyinstaller --onefile --noconsole main.py`.

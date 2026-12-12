@@ -1,0 +1,36 @@
+name: Windows-EXE bauen
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Code auschecken
+        uses: actions/checkout@v4
+
+      - name: Python einrichten
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Abhaengigkeiten installieren
+        run: |
+          pip install pygame-ce pyinstaller
+
+      - name: Spiellogik testen
+        run: |
+          python test_game.py
+
+      - name: EXE bauen
+        run: |
+          pyinstaller --onefile --windowed --name Reiche_1300_1800 main.py
+
+      - name: EXE als Download bereitstellen
+        uses: actions/upload-artifact@v4
+        with:
+          name: Reiche_1300_1800-windows
+          path: dist/Reiche_1300_1800.exe
