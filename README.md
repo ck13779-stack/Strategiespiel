@@ -2,11 +2,47 @@
 
 Ein rundenbasierter Strategiespiel-Prototyp, inspiriert von:
 - **Total War** fuer das Layout der Kampagnenkarte (Provinzen, Armeen, Rundenablauf)
-- **Anno** fuer Stadtverwaltung und Wirtschaft (Gebaeude mit Produktionsboni)
+- **Anno** fuer Stadtverwaltung und Wirtschaft (Staedte, Doerfer, Gebaeude mit Produktionsboni)
 - **Civilization** fuer den Technologiebaum (Voraussetzungen, Forschungspunkte, Freischaltungen)
 
 Zeitlich angesiedelt zwischen 1300 und 1800 n. Chr. (drei Zeitalter:
 Spaetmittelalter, Renaissance, Fruehe Neuzeit).
+
+## Die Weltkarte
+
+Die Karte wird bei jedem Spielstart **prozedural erzeugt** (siehe
+`mapgen.py`): ein Raster aus 300 Feldern (25 x 12), davon immer genau
+**200 Landprovinzen und 100 Meeresfelder**. Ueber ein paar zufaellige
+"Kontinentzentren" plus ein einfaches Rauschfeld entstehen zusammen-
+haengende Landmassen statt zufaellig verstreuter Inseln.
+
+Die Klimazone jeder Landprovinz richtet sich nach dem Breitengrad -
+aehnlich der Erde: tropischer Regenwald am Aequator, Wueste/Savanne in
+den Subtropen (~30 Grad), gemaessigte Zone/Steppe in mittleren
+Breiten, Taiga und Tundra/Arktis an den Polen. Ein zweites Rauschfeld
+("Feuchtigkeit") sorgt dafuer, dass z. B. nicht jede subtropische
+Provinz automatisch Wueste ist, sondern manche auch Savanne.
+
+Jede Landprovinz hat **eine Stadt und 1 bis 3 Doerfer**; wie viele
+Doerfer es werden, haengt von der Provinzgroesse und der Fruchtbarkeit
+der Klimazone ab (z. B. bekommen gemaessigte/tropische Provinzen
+tendenziell mehr Doerfer als Wueste oder Tundra). Stadt- und Dorfnamen
+werden ebenfalls prozedural erzeugt.
+
+## Optik: Kartentisch
+
+Die Oberflaeche (`theme.py`) ist als historischer Kartentisch gestaltet:
+eine prozedural erzeugte Holzmaserung als Tischplatte, die Weltkarte
+liegt darauf als Pergament, und in der linken oberen Ecke des Tisches
+liegt eine Taschenuhr. Sie zeigt die aktuelle Uhrzeit deines Systems
+(also automatisch deine Zeitzone) als Zeiger-Uhr an sowie, an einem
+kleinen Anhaenger darunter, die aktuelle Jahreszahl im Spiel.
+
+Die Kampagne dauert maximal 1000 Runden, wobei zwei Runden einem Jahr
+entsprechen - das Spiel laeuft also vom Jahr 1300 bis maximal 1799.
+Wird bis dahin nicht die gesamte Karte erobert, gewinnt automatisch,
+wer zu diesem Zeitpunkt die meisten Provinzen haelt (bei Gleichstand:
+unentschieden).
 
 ## Voraussetzungen
 

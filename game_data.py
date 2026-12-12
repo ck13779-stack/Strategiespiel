@@ -12,6 +12,13 @@ ERAS = [
     "Fruehe Neuzeit (ab 1700)",
 ]
 
+# Zeitrahmen der Kampagne: Start- und Endjahr sowie die maximale Anzahl
+# an Spielrunden. Zwei Runden entsprechen einem Jahr, d. h. bei 1000
+# Runden deckt die Kampagne 500 Jahre ab (1300 bis 1799).
+START_YEAR = 1300
+MAX_TURNS = 1000
+TURNS_PER_YEAR = 2
+
 # Technologiebaum im Stil von Civilization: jede Technologie gehoert zu
 # einem Zeitalter, kostet Forschungspunkte, braucht Voraussetzungen und
 # schaltet meist ein Gebaeude frei.
@@ -62,16 +69,53 @@ BUILDINGS = {
     "universitaet": {"name": "Universitaet", "cost": 140, "research_bonus": 5},
 }
 
-# Vereinfachte Kampagnenkarte (Total-War-Prinzip): Provinzen mit fester
-# Position fuers Zeichnen und einer Liste benachbarter Provinzen, in die
-# Armeen ziehen koennen.
-PROVINCE_DATA = [
-    {"id": 0, "name": "Flandern", "pos": (140, 90), "neighbors": [1, 2]},
-    {"id": 1, "name": "Burgund", "pos": (280, 110), "neighbors": [0, 2, 3]},
-    {"id": 2, "name": "Lothringen", "pos": (190, 230), "neighbors": [0, 1, 4]},
-    {"id": 3, "name": "Schwaben", "pos": (400, 160), "neighbors": [1, 4, 5]},
-    {"id": 4, "name": "Bayern", "pos": (320, 280), "neighbors": [2, 3, 5, 6]},
-    {"id": 5, "name": "Boehmen", "pos": (470, 280), "neighbors": [3, 4, 6]},
-    {"id": 6, "name": "Oesterreich", "pos": (390, 400), "neighbors": [4, 5, 7]},
-    {"id": 7, "name": "Kaernten", "pos": (310, 440), "neighbors": [4, 6]},
-]
+# Prozedurale Weltkarte (siehe mapgen.py): ein Raster aus GRID_COLS x
+# GRID_ROWS Feldern, davon LAND_PROVINCES Land und SEA_PROVINCES Meer.
+# 25 x 12 = 300 Felder, Seitenverhaeltnis 2,08:1 wie eine vereinfachte
+# Weltkarte (aehnlich einer Plattkarte/Mercator-Projektion).
+GRID_COLS = 25
+GRID_ROWS = 12
+LAND_PROVINCES = 200
+SEA_PROVINCES = 100
+
+# Groesse der "Welt" in abstrakten Karteneinheiten (wird beim Zeichnen
+# skaliert/verschoben, siehe main.py).
+WORLD_W = 1000
+WORLD_H = 480
+
+# Klimazonen von Aequator zu Pol, angelehnt an die Erde: Regenwald am
+# Aequator, Wueste/Savanne in den Subtropen (~30 Grad), gemaessigte
+# Zone/Steppe in mittleren Breiten, Taiga und Tundra/Arktis an den
+# Polen. village_base beeinflusst zusammen mit der Provinzgroesse, wie
+# viele Doerfer (1-3) eine Provinz erhaelt.
+CLIMATES = {
+    "tropisch": {
+        "name": "Tropisch (Regenwald)", "color": (34, 120, 46),
+        "food_mod": 1.3, "gold_mod": 0.9, "village_base": 2.6,
+    },
+    "savanne": {
+        "name": "Savanne", "color": (189, 168, 64),
+        "food_mod": 1.1, "gold_mod": 1.0, "village_base": 2.2,
+    },
+    "wueste": {
+        "name": "Wueste", "color": (224, 196, 124),
+        "food_mod": 0.4, "gold_mod": 0.8, "village_base": 1.1,
+    },
+    "gemaessigt": {
+        "name": "Gemaessigt (Wald/Ackerland)", "color": (72, 148, 70),
+        "food_mod": 1.2, "gold_mod": 1.1, "village_base": 2.4,
+    },
+    "steppe": {
+        "name": "Steppe", "color": (171, 178, 92),
+        "food_mod": 0.8, "gold_mod": 0.9, "village_base": 1.6,
+    },
+    "taiga": {
+        "name": "Taiga", "color": (61, 101, 91),
+        "food_mod": 0.7, "gold_mod": 0.9, "village_base": 1.4,
+    },
+    "arktisch": {
+        "name": "Arktisch/Tundra", "color": (212, 221, 226),
+        "food_mod": 0.3, "gold_mod": 0.6, "village_base": 1.0,
+    },
+}
+SEA_COLOR = (36, 70, 110)

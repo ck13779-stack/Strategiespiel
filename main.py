@@ -1,14 +1,16 @@
 # -*- coding: utf-8 -*-
 """
 Grafische Oberflaeche des Prototyps (Pygame).
-Linke Seite: Kampagnenkarte mit Provinzen, Nachbarschaften und Armeen.
-Rechte Seite: Infopanel zur ausgewaehlten Provinz (Stadt/Gebaeude),
+Linke Seite: prozedural erzeugte Weltkarte (200 Land- + 100 Meeresfelder,
+              eingefaerbt nach Klimazone bzw. Besitzer).
+Rechte Seite: Infopanel zur ausgewaehlten Provinz (Stadt/Doerfer/Gebaeude),
               Techtree-Panel, Ereignis-Log und "Runde beenden"-Knopf.
 
 Steuerung:
 - Provinz anklicken: auswaehlen, Infos rechts anzeigen.
 - "Armee bewegen": Modus aktivieren, dann Zielprovinz anklicken
-  (gruen markierte Nachbarn = erlaubte Ziele).
+  (gruen markierte Nachbarn = erlaubte Ziele; Meeresfelder gehen ohne
+  Flotte noch nicht).
 - Gebaeude-Buttons: bauen, falls Technologie vorhanden und genug Gold.
 - Technologie-Buttons: Forschung starten.
 - "Runde beenden": schliesst den eigenen Zug ab, KI zieht automatisch.
@@ -17,22 +19,38 @@ import sys
 import pygame
 
 from game import GameState
+from game_data import WORLD_W, WORLD_H, SEA_COLOR
+import theme
+from theme import PocketWatch
 
-WIDTH, HEIGHT = 1100, 650
-MAP_WIDTH = 650
+WIDTH, HEIGHT = 1150, 680
+MAP_WIDTH = 760
 PANEL_X = MAP_WIDTH + 20
 
-BG_COLOR = (24, 28, 34)
-PANEL_COLOR = (34, 38, 46)
-LINE_COLOR = (90, 95, 105)
-NEUTRAL_COLOR = (130, 130, 130)
-TEXT_COLOR = (230, 230, 230)
-MUTED_COLOR = (160, 160, 165)
-HIGHLIGHT_COLOR = (80, 200, 120)
-BUTTON_COLOR = (55, 65, 80)
-BUTTON_HOVER = (75, 90, 110)
-GOLD_COLOR = (230, 190, 90)
-FOOD_COLOR = (140, 200, 120)
+# Die Taschenuhr liegt in der linken oberen Ecke der Tischplatte; die
+# Pergamentkarte beginnt erst rechts/unterhalb davon, damit nichts
+# ueberlappt.
+WATCH_CENTER = (72, 78)
+WATCH_RADIUS = 38
+
+MAP_MARGIN = 20
+MAP_MARGIN_TOP = 150
+MAP_MARGIN_BOTTOM = 30
+
+PROV_RADIUS = 6
+
+BG_COLOR = theme.WOOD_BASE
+PANEL_COLOR = (46, 34, 26)  # dunkles Leder fuer das Seitenpanel
+LINE_COLOR = (120, 100, 70)
+NEUTRAL_LAND_OUTLINE = (75, 54, 32)
+TEXT_COLOR = (236, 228, 210)
+MUTED_COLOR = (190, 175, 150)
+HIGHLIGHT_COLOR = (90, 190, 110)
+BUTTON_COLOR = (74, 56, 38)
+BUTTON_HOVER = (98, 74, 48)
+GOLD_COLOR = (222, 180, 90)
+FOOD_COLOR = (150, 196, 120)
+PARCHMENT_TEXT = (54, 40, 26)
 
 
 class Button:
@@ -67,35 +85,73 @@ class Game:
         self.screen = pygame.display.set_mode((WIDTH, HEIGHT))
         self.clock = pygame.time.Clock()
 
-        self.font = pygame.font.SysFont("arial", 16)
-        self.font_small = pygame.font.SysFont("arial", 13)
-        self.font_bold = pygame.font.SysFont("arial", 18, bold=True)
-        self.font_title = pygame.font.SysFont("arial", 22, bold=True)
+        self.font = pygame.font.SysFont("georgia,garamond,arial", 16)
+        self.font_small = pygame.font.SysFont("georgia,garamond,arial", 13)
+        self.font_bold = pygame.font.SysFont("georgia,garamond,arial", 18, bold=True)
+        self.font_title = pygame.font.SysFont("georgia,garamond,arial", 22, bold=True)
 
         self.state = GameState()
-        self.selected_province_id = 0
+        own = self.state.player_provinces(0)
+        self.selected_province_id = own[0].id if own else 0
         self.move_mode = False
         self.message = ""
         self.buttons = []
 
+        # Skalierung der abstrakten Weltkoordinaten auf den Kartenbereich.
+        avail_w = MAP_WIDTH - 2 * MAP_MARGIN
+        avail_h = HEIGHT - MAP_MARGIN_TOP - MAP_MARGIN_BOTTOM
+        self.scale = min(avail_w / WORLD_W, avail_h / WORLD_H)
+        scaled_w = WORLD_W * self.scale
+        scaled_h = WORLD_H * self.scale
+        self.offset_x = MAP_MARGIN + (avail_w - scaled_w) / 2
+        self.offset_y = MAP_MARGIN_TOP + (avail_h - scaled_h) / 2
+
+        # Kartentisch-Optik: Holzmaserung fuers ganze Fenster, Pergament
+        # fuer die Kartenflaeche, Taschenuhr in der linken oberen Ecke.
+        self.wood_texture = theme.generate_wood_texture(WIDTH, HEIGHT, seed=11)
+        self.parchment_rect = pygame.Rect(
+            MAP_MARGIN - 15, MAP_MARGIN_TOP - 15,
+            avail_w + 30, avail_h + 30,
+        )
+        self.parchment_texture = theme.generate_parchment_texture(
+            self.parchment_rect.width, self.parchment_rect.height, seed=12,
+        )
+        self.watch = PocketWatch(WATCH_CENTER, WATCH_RADIUS)
+
+    def to_screen(self, pos):
+        x, y = pos
+        return (self.offset_x + x * self.scale, self.offset_y + y * self.scale)
+
     # ---------------- Zeichnen: Karte ----------------
     def draw_map(self):
-        pygame.draw.rect(self.screen, BG_COLOR, (0, 0, MAP_WIDTH, HEIGHT))
-        title = self.font_title.render("Kampagnenkarte", True, TEXT_COLOR)
-        self.screen.blit(title, (20, 15))
+        # Tischplatte (Holz) liegt bereits als Hintergrund; darauf die
+        # Pergamentkarte, und in der Ecke die Taschenuhr.
+        self.screen.blit(self.parchment_texture, self.parchment_rect)
+
+        title = self.font_title.render("Weltkarte", True, TEXT_COLOR)
+        title_rect = title.get_rect(midtop=(self.parchment_rect.centerx, 18))
+        self.screen.blit(title, title_rect)
+
+        self.watch.draw(self.screen, self.font_small, self.state.current_year())
 
         provinces = self.state.provinces
 
-        # Verbindungen zwischen Provinzen
+        # Verbindungen zwischen Provinzen (nur zwischen Landfeldern, um
+        # die Karte uebersichtlicher zu halten).
         drawn_pairs = set()
         for prov in provinces.values():
+            if prov.is_sea:
+                continue
+            p1 = self.to_screen(prov.pos)
             for n_id in prov.neighbors:
+                other = provinces[n_id]
+                if other.is_sea:
+                    continue
                 pair = tuple(sorted((prov.id, n_id)))
                 if pair in drawn_pairs:
                     continue
                 drawn_pairs.add(pair)
-                other = provinces[n_id]
-                pygame.draw.line(self.screen, LINE_COLOR, prov.pos, other.pos, 2)
+                pygame.draw.line(self.screen, LINE_COLOR, p1, self.to_screen(other.pos), 1)
 
         valid_targets = []
         if self.move_mode:
@@ -103,46 +159,46 @@ class Game:
             valid_targets = sel.neighbors
 
         for prov in provinces.values():
-            x, y = prov.pos
-            if prov.owner_id is None:
-                color = NEUTRAL_COLOR
-            else:
-                color = self.state.players[prov.owner_id].color
+            x, y = self.to_screen(prov.pos)
 
-            radius = 26
+            if prov.is_sea:
+                base_color = SEA_COLOR
+            else:
+                base_color = prov.city.climate_def["color"]
+
+            if prov.owner_id is not None:
+                fill_color = self.state.players[prov.owner_id].color
+            else:
+                fill_color = base_color
+
+            radius = PROV_RADIUS
             if prov.id in valid_targets:
-                pygame.draw.circle(self.screen, HIGHLIGHT_COLOR, (x, y), radius + 5, 3)
+                pygame.draw.circle(self.screen, HIGHLIGHT_COLOR, (x, y), radius + 4, 2)
 
-            pygame.draw.circle(self.screen, color, (x, y), radius)
+            pygame.draw.circle(self.screen, fill_color, (x, y), radius)
             if prov.id == self.selected_province_id:
-                pygame.draw.circle(self.screen, (255, 255, 255), (x, y), radius, 3)
-            else:
-                pygame.draw.circle(self.screen, (10, 10, 10), (x, y), radius, 1)
-
-            name_text = self.font_small.render(prov.name, True, TEXT_COLOR)
-            name_rect = name_text.get_rect(center=(x, y + radius + 12))
-            self.screen.blit(name_text, name_rect)
+                pygame.draw.circle(self.screen, (255, 255, 255), (x, y), radius + 2, 2)
+                pygame.draw.circle(self.screen, PARCHMENT_TEXT, (x, y), radius + 3, 1)
+            elif not prov.is_sea and prov.owner_id is None:
+                pygame.draw.circle(self.screen, NEUTRAL_LAND_OUTLINE, (x, y), radius, 1)
 
             if prov.army:
                 army_color = self.state.players[prov.army.owner_id].color
-                pygame.draw.rect(
-                    self.screen, (20, 20, 20),
-                    (x - 10, y - 10, 20, 20), border_radius=3,
-                )
-                pygame.draw.rect(
-                    self.screen, army_color,
-                    (x - 8, y - 8, 16, 16), border_radius=3,
-                )
-                strength_text = self.font_small.render(str(prov.army.strength), True, (0, 0, 0))
-                strength_rect = strength_text.get_rect(center=(x, y))
-                self.screen.blit(strength_text, strength_rect)
+                pygame.draw.circle(self.screen, (15, 15, 15), (x, y), 4)
+                pygame.draw.circle(self.screen, army_color, (x, y), 3)
 
         if self.move_mode:
             hint = self.font_small.render(
                 "Zielprovinz anklicken (gruen markiert) - rechte Taste: abbrechen",
-                True, HIGHLIGHT_COLOR,
+                True, (110, 30, 20),
             )
-            self.screen.blit(hint, (20, HEIGHT - 25))
+            self.screen.blit(hint, (self.parchment_rect.x + 10, self.parchment_rect.bottom - 22))
+        else:
+            hint = self.font_small.render(
+                "Farbe = Klimazone/Besitzer. Dunkler Ring = Auswahl. Punkt = Armee.",
+                True, PARCHMENT_TEXT,
+            )
+            self.screen.blit(hint, (self.parchment_rect.x + 10, self.parchment_rect.bottom - 22))
 
     # ---------------- Zeichnen: Seitenpanel ----------------
     def draw_panel(self, mouse_pos):
@@ -154,10 +210,16 @@ class Game:
         era_index = self._current_era_index(player)
 
         header = self.font_title.render(
-            "Runde {} - {}".format(self.state.turn_number, player.name), True, TEXT_COLOR,
+            "Jahr {} - {}".format(self.state.current_year(), player.name), True, TEXT_COLOR,
         )
         self.screen.blit(header, (PANEL_X, y))
-        y += 28
+        y += 26
+
+        turn_text = self.font_small.render(
+            "Runde {} von {}".format(self.state.turn_number, self.state.max_turns), True, MUTED_COLOR,
+        )
+        self.screen.blit(turn_text, (PANEL_X, y))
+        y += 20
 
         era_text = self.font_small.render(
             "Zeitalter: {}".format(self.state.eras[era_index]), True, MUTED_COLOR,
@@ -172,8 +234,13 @@ class Game:
         y += 30
 
         if self.state.game_over is not None:
-            winner = self.state.players[self.state.game_over].name
-            over_text = self.font_bold.render("Spiel vorbei - {} gewinnt!".format(winner), True, HIGHLIGHT_COLOR)
+            if self.state.game_over == "unentschieden":
+                over_label = "Spiel vorbei - Unentschieden (Jahr {})".format(self.state.current_year())
+            else:
+                winner = self.state.players[self.state.game_over].name
+                grund = "Eroberung" if self.state.game_over_reason == "eroberung" else "Rundenlimit erreicht"
+                over_label = "Spiel vorbei - {} gewinnt! ({})".format(winner, grund)
+            over_text = self.font_bold.render(over_label, True, HIGHLIGHT_COLOR)
             self.screen.blit(over_text, (PANEL_X, y))
             y += 30
 
@@ -202,12 +269,30 @@ class Game:
         self.screen.blit(title, (PANEL_X, y))
         y += 24
 
+        if prov.is_sea:
+            info = self.font_small.render(
+                "Meeresfeld - ohne Flotte (noch) nicht befahrbar.", True, MUTED_COLOR,
+            )
+            self.screen.blit(info, (PANEL_X, y))
+            y += 24
+            return y
+
         owner_name = "neutral" if prov.owner_id is None else self.state.players[prov.owner_id].name
         info = self.font_small.render(
-            "Besitzer: {}    Bevoelkerung: {}".format(owner_name, prov.city.population),
+            "Besitzer: {}    Klima: {}".format(owner_name, prov.city.climate_def["name"]),
             True, MUTED_COLOR,
         )
         self.screen.blit(info, (PANEL_X, y))
+        y += 18
+
+        village_names = ", ".join(v.name for v in prov.city.villages)
+        pop_text = self.font_small.render(
+            "Bevoelkerung Stadt: {}    Doerfer ({}): {}".format(
+                prov.city.population, len(prov.city.villages), village_names,
+            ),
+            True, MUTED_COLOR,
+        )
+        self.screen.blit(pop_text, (PANEL_X, y))
         y += 20
 
         income = self.font_small.render(
@@ -232,8 +317,10 @@ class Game:
         # Armee-Aktion
         if prov.army and prov.army.owner_id == player.id and prov.owner_id == player.id:
             can_move = prov.army.moves_left > 0 and self.state.game_over is None
-            label = "Armee bewegen" if not self.move_mode else "Bewegung aktiv (rechte Taste = abbrechen)"
-            btn = Button((PANEL_X, y, 200, 28), label, self.toggle_move_mode, enabled=can_move or self.move_mode)
+            label = "Armee bewegen (Staerke {})".format(prov.army.strength)
+            if self.move_mode:
+                label = "Bewegung aktiv (rechte Taste = abbrechen)"
+            btn = Button((PANEL_X, y, 260, 28), label, self.toggle_move_mode, enabled=can_move or self.move_mode)
             btn.draw(self.screen, self.font_small, pygame.mouse.get_pos())
             self.buttons.append(btn)
             y += 34
@@ -334,9 +421,10 @@ class Game:
                 self.selected_province_id = own[0].id
 
     def handle_map_click(self, pos):
+        click_radius_sq = (PROV_RADIUS + 4) ** 2
         for prov in self.state.provinces.values():
-            x, y = prov.pos
-            if (x - pos[0]) ** 2 + (y - pos[1]) ** 2 <= 26 ** 2:
+            sx, sy = self.to_screen(prov.pos)
+            if (sx - pos[0]) ** 2 + (sy - pos[1]) ** 2 <= click_radius_sq:
                 player = self.state.current_player()
                 if self.move_mode:
                     sel_prov = self.state.provinces[self.selected_province_id]
@@ -344,7 +432,8 @@ class Game:
                         ok, msg = self.state.move_army(player, sel_prov.army, prov.id)
                         self.message = msg
                         self.move_mode = False
-                        self.selected_province_id = prov.id
+                        if ok:
+                            self.selected_province_id = prov.id
                 else:
                     self.selected_province_id = prov.id
                 return
@@ -369,7 +458,7 @@ class Game:
                         if not clicked_button and event.pos[0] < MAP_WIDTH:
                             self.handle_map_click(event.pos)
 
-            self.screen.fill(BG_COLOR)
+            self.screen.blit(self.wood_texture, (0, 0))
             self.draw_map()
             self.draw_panel(mouse_pos)
             pygame.display.flip()

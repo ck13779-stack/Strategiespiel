@@ -17,31 +17,53 @@ class Building:
         self.research_bonus = data.get("research_bonus", 0)
 
 
-class City:
-    """Die Stadt einer Provinz: Bevoelkerung + gebaute Gebaeude (Anno-Prinzip)."""
+class Village:
+    """Ein Dorf im Umland einer Stadt. Liefert einen kleinen, vom Klima
+    abhaengigen Grundertrag und hat selbst keine Gebaeude."""
 
-    def __init__(self, name):
+    def __init__(self, name, climate_def):
+        self.name = name
+        self.food_bonus = round(3 * climate_def["food_mod"])
+        self.gold_bonus = round(1 * climate_def["gold_mod"])
+
+
+class City:
+    """Die Stadt einer Provinz: Bevoelkerung, Klima/Groesse, Doerfer im
+    Umland und gebaute Gebaeude (Anno-Prinzip)."""
+
+    def __init__(self, name, climate, climate_def, area, villages=None):
         self.name = name
         self.population = 1000
+        self.climate = climate
+        self.climate_def = climate_def
+        self.area = area  # relative Groesse der Provinz, 0.6 - 1.6
+        self.villages = villages or []
         self.buildings = []  # Liste von Gebaeude-IDs
+
+    def _area_scale(self):
+        return 0.8 + 0.4 * self.area
 
     def gold_income(self, building_defs):
         base = 5
         for b_id in self.buildings:
             base += building_defs[b_id].gold_bonus
-        return base
+        total = round(base * self.climate_def["gold_mod"] * self._area_scale())
+        total += sum(v.gold_bonus for v in self.villages)
+        return total
 
     def food_income(self, building_defs):
         base = 5
         for b_id in self.buildings:
             base += building_defs[b_id].food_bonus
-        return base
+        total = round(base * self.climate_def["food_mod"] * self._area_scale())
+        total += sum(v.food_bonus for v in self.villages)
+        return total
 
     def research_income(self, building_defs):
         base = 2
         for b_id in self.buildings:
             base += building_defs[b_id].research_bonus
-        return base
+        return round(base * self._area_scale())
 
     def defense(self, building_defs):
         base = 5
@@ -62,14 +84,20 @@ class Army:
 
 
 class Province:
-    def __init__(self, province_id, name, pos, neighbors):
+    def __init__(self, province_id, pos, neighbors, is_sea, city=None):
         self.id = province_id
-        self.name = name
         self.pos = pos
         self.neighbors = neighbors
+        self.is_sea = is_sea
         self.owner_id = None
-        self.city = City(name)
+        self.city = city  # None bei Meeresfeldern
         self.army = None
+
+    @property
+    def name(self):
+        if self.is_sea:
+            return "Meeresfeld {}".format(self.id)
+        return self.city.name
 
 
 class Player:

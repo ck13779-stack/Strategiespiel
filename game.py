@@ -7,22 +7,39 @@ grafischen Oberflaeche testen (siehe test_game.py).
 """
 import random
 
-from game_data import PROVINCE_DATA, TECH_TREE, BUILDINGS, ERAS
-from models import Province, Player, Army, Building
+import mapgen
+from game_data import (
+    TECH_TREE, BUILDINGS, ERAS, START_YEAR, MAX_TURNS, TURNS_PER_YEAR,
+    CLIMATES, GRID_COLS, GRID_ROWS,
+)
+from models import Province, Player, Army, Building, City, Village
 
 
 class GameState:
-    def __init__(self, seed=None):
+    def __init__(self, seed=None, map_seed=None):
         if seed is not None:
             random.seed(seed)
 
         self.building_defs = {bid: Building(bid, data) for bid, data in BUILDINGS.items()}
         self.tech_defs = TECH_TREE
         self.eras = ERAS
+        self.start_year = START_YEAR
+        self.max_turns = MAX_TURNS
+        self.turns_per_year = TURNS_PER_YEAR
 
         self.provinces = {}
-        for pdata in PROVINCE_DATA:
-            prov = Province(pdata["id"], pdata["name"], pdata["pos"], pdata["neighbors"])
+        world = mapgen.generate_world(seed=map_seed if map_seed is not None else seed)
+        for pdata in world:
+            if pdata["is_sea"]:
+                prov = Province(pdata["id"], pdata["pos"], pdata["neighbors"], is_sea=True)
+            else:
+                climate_def = CLIMATES[pdata["climate"]]
+                villages = [Village(vname, climate_def) for vname in pdata["village_names"]]
+                city = City(
+                    pdata["city_name"], pdata["climate"], climate_def,
+                    pdata["area"], villages,
+                )
+                prov = Province(pdata["id"], pdata["pos"], pdata["neighbors"], is_sea=False, city=city)
             self.provinces[prov.id] = prov
 
         self.players = [
@@ -30,25 +47,60 @@ class GameState:
             Player(1, "KI-Reich", False, (200, 60, 60)),
         ]
 
-        # Startbesitz: Spieler im Westen, KI im Suedosten, Mitte neutral.
-        for pid in (0, 1, 2):
-            self.provinces[pid].owner_id = 0
-        for pid in (5, 6, 7):
-            self.provinces[pid].owner_id = 1
+        capital_player, capital_ai = self._pick_start_provinces()
+        self._assign_starting_territory(capital_player, 0)
+        self._assign_starting_territory(capital_ai, 1)
 
-        self.provinces[0].army = Army(0, 10, 0)
-        self.provinces[6].army = Army(1, 10, 6)
+        self.provinces[capital_player].army = Army(0, 10, capital_player)
+        self.provinces[capital_ai].army = Army(1, 10, capital_ai)
+
+    def _pick_start_provinces(self):
+        """Waehlt zwei Landprovinzen weit auseinander (Westen fuer den
+        Spieler, Osten fuer die KI), moeglichst nahe am Aequator, wo die
+        Klimazonen meist fruchtbarer sind."""
+        land = [p for p in self.provinces.values() if not p.is_sea]
+        # Sortiere nach Spalte (ungefaehr aus der x-Position ableitbar)
+        land_sorted = sorted(land, key=lambda p: p.pos[0])
+        western_third = land_sorted[: max(1, len(land_sorted) // 3)]
+        eastern_third = land_sorted[-max(1, len(land_sorted) // 3):]
+
+        def closest_to_equator(candidates):
+            mid_y = self._world_center_y()
+            return min(candidates, key=lambda p: abs(p.pos[1] - mid_y))
+
+        capital_player = closest_to_equator(western_third).id
+        capital_ai = closest_to_equator(eastern_third).id
+        return capital_player, capital_ai
+
+    def _world_center_y(self):
+        from game_data import WORLD_H
+        return WORLD_H / 2
+
+    def _assign_starting_territory(self, capital_id, player_id):
+        """Die Hauptstadt und ihre direkten Land-Nachbarn gehoeren zu
+        Beginn dem jeweiligen Reich."""
+        self.provinces[capital_id].owner_id = player_id
+        for nid in self.provinces[capital_id].neighbors:
+            neighbor = self.provinces[nid]
+            if not neighbor.is_sea and neighbor.owner_id is None:
+                neighbor.owner_id = player_id
 
         self.turn_number = 1
         self.current_player_index = 0
         self.log = []
-        self.game_over = None  # None oder Spieler-ID des Siegers
+        self.game_over = None  # None, Spieler-ID des Siegers, oder "unentschieden"
+        self.game_over_reason = None  # "eroberung" oder "rundenlimit"
 
-        self.add_log("Runde 1 - {} ist am Zug.".format(self.current_player().name))
+        self.add_log("Jahr {} (Runde 1/{}) - {} ist am Zug.".format(
+            self.current_year(), self.max_turns, self.current_player().name))
 
     # ---------- Hilfen ----------
     def current_player(self):
         return self.players[self.current_player_index]
+
+    def current_year(self):
+        """Jeweils zwei Runden entsprechen einem Jahr."""
+        return self.start_year + (self.turn_number - 1) // self.turns_per_year
 
     def player_provinces(self, player_id):
         return [p for p in self.provinces.values() if p.owner_id == player_id]
@@ -127,6 +179,8 @@ class GameState:
         if target_province_id not in origin.neighbors:
             return False, "Zielprovinz ist nicht benachbart."
         target = self.provinces[target_province_id]
+        if target.is_sea:
+            return False, "Meeresfelder koennen ohne Flotte noch nicht betreten werden."
 
         if target.army is not None and target.army.owner_id != player.id:
             return self._resolve_battle(army, origin, target)
@@ -173,17 +227,34 @@ class GameState:
             return True, "Niederlage in der Schlacht."
 
     def _check_victory(self):
-        for player in self.players:
-            others_have_land = any(
-                p.owner_id == other.id
-                for p in self.provinces.values()
-                for other in self.players if other.id != player.id
-            )
         owners = {p.owner_id for p in self.provinces.values() if p.owner_id is not None}
         if len(owners) == 1:
             self.game_over = owners.pop()
+            self.game_over_reason = "eroberung"
             self.add_log("{} hat alle Provinzen erobert und gewinnt!".format(
                 self.players[self.game_over].name))
+
+    def _check_turn_limit(self):
+        if self.game_over is not None or self.turn_number < self.max_turns:
+            return
+        # Rundenlimit erreicht: Sieger ist, wer die meisten Provinzen haelt.
+        counts = {p.id: 0 for p in self.players}
+        for prov in self.provinces.values():
+            if prov.owner_id is not None:
+                counts[prov.owner_id] += 1
+
+        best_id = max(counts, key=lambda pid: counts[pid])
+        tied = [pid for pid, c in counts.items() if c == counts[best_id]]
+
+        self.game_over_reason = "rundenlimit"
+        if len(tied) > 1 or counts[best_id] == 0:
+            self.game_over = "unentschieden"
+            self.add_log("Jahr {} erreicht - unentschieden ({} Provinzen pro Seite).".format(
+                self.current_year(), counts[best_id]))
+        else:
+            self.game_over = best_id
+            self.add_log("Jahr {} erreicht - {} haelt die meisten Provinzen und gewinnt!".format(
+                self.current_year(), self.players[best_id].name))
 
     # ---------- Runden ----------
     def end_turn(self):
@@ -194,13 +265,18 @@ class GameState:
         if self.current_player_index == 0:
             self.turn_number += 1
 
+        self._check_turn_limit()
+        if self.game_over is not None:
+            return
+
         next_player = self.current_player()
         self.collect_income(next_player)
         for prov in self.player_provinces(next_player.id):
             if prov.army:
                 prov.army.reset_moves()
 
-        self.add_log("Runde {} - {} ist am Zug.".format(self.turn_number, next_player.name))
+        self.add_log("Jahr {} (Runde {}/{}) - {} ist am Zug.".format(
+            self.current_year(), self.turn_number, self.max_turns, next_player.name))
 
         if not next_player.is_human and self.game_over is None:
             self.run_ai_turn(next_player)
@@ -225,7 +301,9 @@ class GameState:
                 neighbor_ids = prov.neighbors
                 enemy_targets = [
                     nid for nid in neighbor_ids
-                    if self.provinces[nid].owner_id is not None and self.provinces[nid].owner_id != player.id
+                    if not self.provinces[nid].is_sea
+                    and self.provinces[nid].owner_id is not None
+                    and self.provinces[nid].owner_id != player.id
                 ]
                 if enemy_targets and random.random() < 0.6:
                     self.move_army(player, army, random.choice(enemy_targets))
