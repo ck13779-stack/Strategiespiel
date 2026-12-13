@@ -31,7 +31,10 @@ class GameState:
         world = mapgen.generate_world(seed=map_seed if map_seed is not None else seed)
         for pdata in world:
             if pdata["is_sea"]:
-                prov = Province(pdata["id"], pdata["pos"], pdata["neighbors"], is_sea=True)
+                prov = Province(
+                    pdata["id"], pdata["pos"], pdata["polygon"], pdata["neighbors"],
+                    is_sea=True,
+                )
             else:
                 climate_def = CLIMATES[pdata["climate"]]
                 villages = [Village(vname, climate_def) for vname in pdata["village_names"]]
@@ -39,7 +42,10 @@ class GameState:
                     pdata["city_name"], pdata["climate"], climate_def,
                     pdata["area"], villages,
                 )
-                prov = Province(pdata["id"], pdata["pos"], pdata["neighbors"], is_sea=False, city=city)
+                prov = Province(
+                    pdata["id"], pdata["pos"], pdata["polygon"], pdata["neighbors"],
+                    is_sea=False, city=city,
+                )
             self.provinces[prov.id] = prov
 
         self.players = [

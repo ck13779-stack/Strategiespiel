@@ -84,9 +84,10 @@ class Army:
 
 
 class Province:
-    def __init__(self, province_id, pos, neighbors, is_sea, city=None):
+    def __init__(self, province_id, pos, polygon, neighbors, is_sea, city=None):
         self.id = province_id
         self.pos = pos
+        self.polygon = polygon  # Liste von (x, y)-Eckpunkten der Provinzflaeche
         self.neighbors = neighbors
         self.is_sea = is_sea
         self.owner_id = None

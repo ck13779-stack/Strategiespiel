@@ -67,6 +67,22 @@ def test_climate_distribution_resembles_earth():
     print("OK: Klimaverteilung folgt dem Breitengrad (warm am Aequator, kalt an den Polen)")
 
 
+def test_polygons_tile_without_gaps():
+    """Benachbarte Provinzen muessen sich exakt zwei Eckpunkte teilen,
+    damit die Flaechen auf der Karte lueckenlos aneinanderstossen."""
+    world = mapgen.generate_world(seed=4)
+    by_id = {p["id"]: p for p in world}
+    checked = 0
+    for p in world:
+        for n_id in p["neighbors"]:
+            n = by_id[n_id]
+            shared = [pt for pt in p["polygon"] if pt in n["polygon"]]
+            assert len(shared) == 2, (p["id"], n_id, len(shared))
+            checked += 1
+    assert checked > 0
+    print("OK: Alle Provinzflaechen teilen sich exakt die Eckpunkte mit ihren Nachbarn")
+
+
 def test_neighbors_are_symmetric_and_grid_based():
     world = mapgen.generate_world(seed=9)
     by_id = {p["id"]: p for p in world}
@@ -184,6 +200,7 @@ if __name__ == "__main__":
     test_world_is_deterministic_for_same_seed()
     test_every_land_province_has_city_and_1_to_3_villages()
     test_climate_distribution_resembles_earth()
+    test_polygons_tile_without_gaps()
     test_neighbors_are_symmetric_and_grid_based()
     test_game_state_builds_on_generated_world()
     test_income_and_research()

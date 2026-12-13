@@ -88,6 +88,21 @@ def generate_world(seed=None):
     cell_w = WORLD_W / GRID_COLS
     cell_h = WORLD_H / GRID_ROWS
 
+    # Eckpunkte-Raster (GRID_COLS+1 x GRID_ROWS+1): benachbarte Provinzen
+    # teilen sich exakt dieselben Eckpunkte, dadurch entstehen echte,
+    # lueckenlos aneinanderstossende Provinzflaechen (wie auf einer
+    # richtigen Landkarte) statt blosser Punkte. Die aeusseren Raender
+    # bleiben unverzerrt, damit die Welt eine gerade Aussenkante hat.
+    corners = {}
+    for r in range(GRID_ROWS + 1):
+        for c in range(GRID_COLS + 1):
+            x = c * cell_w
+            y = r * cell_h
+            if 0 < r < GRID_ROWS and 0 < c < GRID_COLS:
+                x += rng.uniform(-0.28, 0.28) * cell_w
+                y += rng.uniform(-0.28, 0.28) * cell_h
+            corners[(r, c)] = (x, y)
+
     land_noise = _make_noise_field(rng, n_components=6, scale=1.0)
     moisture_noise = _make_noise_field(rng, n_components=5, scale=1.4)
 
@@ -106,11 +121,14 @@ def generate_world(seed=None):
     for row in range(GRID_ROWS):
         for col in range(GRID_COLS):
             idx = row * GRID_COLS + col
-            base_x = col * cell_w + cell_w / 2
-            base_y = row * cell_h + cell_h / 2
-            jitter_x = rng.uniform(-0.32, 0.32) * cell_w
-            jitter_y = rng.uniform(-0.32, 0.32) * cell_h
-            pos = (base_x + jitter_x, base_y + jitter_y)
+            polygon = [
+                corners[(row, col)], corners[(row, col + 1)],
+                corners[(row + 1, col + 1)], corners[(row + 1, col)],
+            ]
+            pos = (
+                sum(p[0] for p in polygon) / 4.0,
+                sum(p[1] for p in polygon) / 4.0,
+            )
 
             equator_row = (GRID_ROWS - 1) / 2
             dist_from_equator = abs(row - equator_row) / equator_row  # 0..1
@@ -124,6 +142,7 @@ def generate_world(seed=None):
 
             cells.append({
                 "id": idx, "row": row, "col": col, "pos": pos,
+                "polygon": polygon,
                 "land_score": land_score, "moist_raw": moist_raw,
                 "dist_from_equator": dist_from_equator,
             })
@@ -145,7 +164,8 @@ def generate_world(seed=None):
     for c in cells:
         is_sea = c["id"] not in land_ids
         entry = {
-            "id": c["id"], "pos": c["pos"], "row": c["row"], "col": c["col"],
+            "id": c["id"], "pos": c["pos"], "polygon": c["polygon"],
+            "row": c["row"], "col": c["col"],
             "is_sea": is_sea, "neighbors": [],
         }
         if not is_sea:

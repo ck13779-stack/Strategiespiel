@@ -107,6 +107,103 @@ def generate_parchment_texture(width, height, seed=2):
     return surface
 
 
+TOME_COVER = (74, 30, 24)
+TOME_COVER_LIGHT = (104, 46, 36)
+TOME_PAGES = (238, 228, 198)
+TOME_CLASP = BRASS_LIGHT
+
+
+def draw_closed_tome(surface, rect, font, label):
+    """Zeichnet einen geschlossenen Folianten (Lederband mit Seitenkante
+    und kleiner Schliesse) als anklickbares Symbol."""
+    pygame.draw.rect(surface, TOME_COVER, rect, border_radius=5)
+    pygame.draw.rect(surface, TOME_COVER_LIGHT, rect, 2, border_radius=5)
+
+    pages_rect = pygame.Rect(rect.right - 7, rect.top + 4, 5, rect.height - 8)
+    pygame.draw.rect(surface, TOME_PAGES, pages_rect)
+    for i in range(3):
+        pygame.draw.line(
+            surface, (210, 198, 168),
+            (pages_rect.left, pages_rect.top + 3 + i * (pages_rect.height - 6) / 3),
+            (pages_rect.right, pages_rect.top + 3 + i * (pages_rect.height - 6) / 3),
+        )
+
+    clasp_rect = pygame.Rect(0, 0, 14, 10)
+    clasp_rect.center = (rect.centerx, rect.bottom - 10)
+    pygame.draw.rect(surface, TOME_CLASP, clasp_rect, border_radius=2)
+    pygame.draw.rect(surface, BRASS_DARK, clasp_rect, 1, border_radius=2)
+
+    text = font.render(label, True, (226, 210, 180))
+    text_rect = text.get_rect(center=(rect.centerx, rect.top + 14))
+    surface.blit(text, text_rect)
+
+
+def draw_open_tome_background(surface, rect):
+    """Hintergrund fuer den aufgeklappten Folianten: zwei Pergamentseiten
+    mit einer Bundfalz in der Mitte."""
+    pygame.draw.rect(surface, TOME_COVER, rect.inflate(16, 16), border_radius=8)
+    pygame.draw.rect(surface, TOME_COVER_LIGHT, rect.inflate(16, 16), 2, border_radius=8)
+
+    pygame.draw.rect(surface, PARCHMENT_BASE, rect, border_radius=3)
+    pygame.draw.rect(surface, PARCHMENT_EDGE, rect, 1, border_radius=3)
+
+    mid_x = rect.centerx
+    for i in range(10):
+        shade = max(0, 90 - i * 10)
+        pygame.draw.line(
+            surface, (max(0, PARCHMENT_EDGE[0] - shade), max(0, PARCHMENT_EDGE[1] - shade), max(0, PARCHMENT_EDGE[2] - shade)),
+            (mid_x - i, rect.top), (mid_x - i, rect.bottom),
+        )
+        pygame.draw.line(
+            surface, (max(0, PARCHMENT_EDGE[0] - shade), max(0, PARCHMENT_EDGE[1] - shade), max(0, PARCHMENT_EDGE[2] - shade)),
+            (mid_x + i, rect.top), (mid_x + i, rect.bottom),
+        )
+
+
+NEWSPAPER_BASE = (214, 210, 196)
+NEWSPAPER_DARK = (184, 180, 165)
+NEWSPAPER_FOLD_SHADOW = (140, 136, 122)
+NEWSPAPER_INK = (40, 36, 30)
+
+
+def generate_newspaper_texture(width, height, seed=3):
+    """Eine gefaltete Zeitung: etwas kuehleres, grau-weisses Papier als
+    Pergament, mit einer Faltung in der Mitte (Schattenverlauf) und
+    angedeuteten Druckfarben-Sprenkeln. Text (Schlagzeilen/Meldungen)
+    wird separat darueber gezeichnet, da er sich pro Runde aendert."""
+    rng = random.Random(seed)
+    surface = pygame.Surface((width, height))
+    surface.fill(NEWSPAPER_BASE)
+
+    for _ in range(width * height // 140):
+        x = rng.uniform(0, width)
+        y = rng.uniform(0, height)
+        shade = rng.uniform(-1, 1)
+        c = NEWSPAPER_DARK if shade > 0 else (
+            min(255, NEWSPAPER_BASE[0] + 8),
+            min(255, NEWSPAPER_BASE[1] + 8),
+            min(255, NEWSPAPER_BASE[2] + 8),
+        )
+        pygame.draw.circle(surface, c, (int(x), int(y)), 1)
+
+    # Mittelfalz mit Schattenverlauf
+    mid_x = width // 2
+    for i in range(16):
+        alpha = max(0, 1 - i / 16)
+        shade = tuple(
+            int(NEWSPAPER_BASE[j] - (NEWSPAPER_BASE[j] - NEWSPAPER_FOLD_SHADOW[j]) * alpha)
+            for j in range(3)
+        )
+        if mid_x - i >= 0:
+            pygame.draw.line(surface, shade, (mid_x - i, 0), (mid_x - i, height))
+        if mid_x + i < width:
+            pygame.draw.line(surface, shade, (mid_x + i, 0), (mid_x + i, height))
+
+    pygame.draw.rect(surface, (120, 114, 98), surface.get_rect(), 2)
+
+    return surface
+
+
 class PocketWatch:
     """Eine gezeichnete Taschenuhr: zeigt die aktuelle Systemzeit (also
     automatisch die Zeitzone des Spielers) sowie, auf einem kleinen
