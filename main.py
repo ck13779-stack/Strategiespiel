@@ -23,27 +23,53 @@ import sys
 import pygame
 
 from game import GameState
-from game_data import WORLD_W, WORLD_H, SEA_COLOR
+from game_data import (
+    WORLD_W, WORLD_H, SEA_COLOR,
+    TRADE_SELL_FOOD_AMOUNT, TRADE_SELL_FOOD_GOLD,
+    TRADE_BUY_FOOD_GOLD, TRADE_BUY_FOOD_AMOUNT,
+)
 import theme
 from theme import PocketWatch
 
 WIDTH, HEIGHT = 1920, 1080
 
-MAP_MARGIN = 30
-MAP_MARGIN_TOP = 150
-MAP_MARGIN_BOTTOM = 30
+# Die Karte (Pergament) nimmt bewusst nicht die ganze Tischflaeche ein:
+# 3/4 der Breite, 4/5 der Hoehe - so bleibt ringsum Holz sichtbar und
+# rechts entsteht eine eigene Spalte fuer die Bedienelemente.
+TABLE_MARGIN = 20
+MAP_W = round(WIDTH * 0.75)
+MAP_H = round(HEIGHT * 0.80)
+MAP_LEFT = TABLE_MARGIN
+MAP_TOP = 112  # Platz fuer die Taschenuhr oberhalb der Karte
 
-WATCH_CENTER = (82, 88)
-WATCH_RADIUS = 42
+WATCH_CENTER = (72, 78)
+WATCH_RADIUS = 38
 
-CARD_RECT = pygame.Rect(WIDTH - 20 - 380, 20, 380, 300)
-TOME_CLOSED_RECT = pygame.Rect(CARD_RECT.right - 120, CARD_RECT.bottom + 15, 120, 42)
+# --- Rechte Tischspalte: alle Bedienelemente auf eine gemeinsame
+# Breite ausgerichtet und mit gleichmaessigem Abstand gestapelt, damit
+# Groesse und Position zueinander stimmig wirken. ---
+COLUMN_X = MAP_LEFT + MAP_W + 24
+COLUMN_W = WIDTH - TABLE_MARGIN - COLUMN_X
+COLUMN_GAP = 16
+
+CARD_RECT = pygame.Rect(COLUMN_X, 20, COLUMN_W, 270)
+
+_icon_w = (COLUMN_W - COLUMN_GAP) // 2
+_row_y = CARD_RECT.bottom + COLUMN_GAP
+TOME_CLOSED_RECT = pygame.Rect(COLUMN_X, _row_y, _icon_w, 108)
+SCALE_RECT = pygame.Rect(COLUMN_X + _icon_w + COLUMN_GAP, _row_y, _icon_w, 108)
+
+COIN_RECT = pygame.Rect(COLUMN_X, TOME_CLOSED_RECT.bottom + COLUMN_GAP, COLUMN_W, 64)
+
+END_TURN_RECT = pygame.Rect(COLUMN_X, COIN_RECT.bottom + COLUMN_GAP * 2, COLUMN_W, 56)
+
 TOME_OPEN_RECT = pygame.Rect(0, 0, 920, 760)
 TOME_OPEN_RECT.center = (WIDTH // 2, HEIGHT // 2)
+SHOP_OPEN_RECT = pygame.Rect(0, 0, 720, 560)
+SHOP_OPEN_RECT.center = (WIDTH // 2, HEIGHT // 2)
 
-END_TURN_RECT = pygame.Rect(WIDTH - 20 - 240, HEIGHT - 20 - 56, 240, 56)
-NEWSPAPER_RECT = pygame.Rect(0, 0, 760, 150)
-NEWSPAPER_RECT.midbottom = (WIDTH // 2 - 160, HEIGHT - 12)
+NEWSPAPER_RECT = pygame.Rect(0, 0, 720, 150)
+NEWSPAPER_RECT.midbottom = (MAP_LEFT + MAP_W // 2, HEIGHT - TABLE_MARGIN + 8)
 
 # Zoom: min = ganze Welt sichtbar, max = ungefaehr 3x3 Provinzen.
 ZOOM_STEP = 1.15
@@ -126,15 +152,11 @@ class Game:
         self.selected_province_id = own[0].id if own else 0
         self.move_mode = False
         self.tome_open = False
+        self.shop_open = False
         self.buttons = []
 
-        avail_w = WIDTH - 2 * MAP_MARGIN
-        avail_h = HEIGHT - MAP_MARGIN_TOP - MAP_MARGIN_BOTTOM
-
         self.wood_texture = theme.generate_wood_texture(WIDTH, HEIGHT, seed=11)
-        self.parchment_rect = pygame.Rect(
-            MAP_MARGIN - 15, MAP_MARGIN_TOP - 15, avail_w + 30, avail_h + 30,
-        )
+        self.parchment_rect = pygame.Rect(MAP_LEFT, MAP_TOP, MAP_W, MAP_H)
         self.parchment_texture = theme.generate_parchment_texture(
             self.parchment_rect.width, self.parchment_rect.height, seed=12,
         )
@@ -143,6 +165,9 @@ class Game:
         )
         self.newspaper_texture = theme.generate_newspaper_texture(
             NEWSPAPER_RECT.width, NEWSPAPER_RECT.height, seed=14,
+        )
+        self.shop_texture = theme.generate_shop_background(
+            SHOP_OPEN_RECT.width, SHOP_OPEN_RECT.height, seed=15,
         )
         self.watch = PocketWatch(WATCH_CENTER, WATCH_RADIUS)
 
@@ -224,12 +249,25 @@ class Game:
     def get_screen_polygon(self, prov):
         return [self.to_screen(pt) for pt in prov.polygon]
 
+    def draw_terrain_decoration(self, prov):
+        """Kleine Gelaende-Symbole (Baeumchen, Duenen, Grasbueschel, ...)
+        an den provinzeigenen, einmal generierten Versatzpunkten - macht
+        die Karte detailreicher und natuerlicher statt reiner Flaechenfarbe.
+        Bei starkem Herauszoomen (Symbole wuerden nur noch als Pixelbrei
+        erscheinen) werden sie der Lesbarkeit halber ausgeblendet."""
+        if self.scale < self.min_scale * 1.8:
+            return
+        climate = None if prov.is_sea else prov.city.climate
+        for dx, dy in prov.decorations:
+            cx, cy = self.to_screen((prov.pos[0] + dx, prov.pos[1] + dy))
+            theme.draw_terrain_symbol(self.screen, (cx, cy), self.scale, climate)
+
     # ---------------- Zeichnen: Karte ----------------
     def draw_map(self):
         self.screen.blit(self.parchment_texture, self.parchment_rect)
 
         title = self.font_title.render("Weltkarte", True, TEXT_COLOR)
-        title_rect = title.get_rect(midtop=(WIDTH // 2, 16))
+        title_rect = title.get_rect(midtop=(self.parchment_rect.centerx, 14))
         self.screen.blit(title, title_rect)
 
         provinces = self.state.provinces
@@ -243,6 +281,11 @@ class Game:
         clip_rect = self.parchment_rect.inflate(-10, -10)
         self.screen.set_clip(clip_rect)
 
+        # Erster Durchgang: Gelaendefarbe (Klimazone/Meer) als natuerliche
+        # Kartenfarbe - die Zugehoerigkeit zu einem Reich wird bewusst
+        # NICHT eingefaerbt, sondern weiter unten als farbige Grenzlinie
+        # um das jeweilige Territorium gezeichnet (wie bei einer
+        # physischen Karte mit politischer Grenzlinie obendrauf).
         for prov in provinces.values():
             poly = self.get_screen_polygon(prov)
 
@@ -253,12 +296,10 @@ class Game:
                 fill_color = prov.city.climate_def["color"]
                 border = BORDER_LAND
 
-            if prov.owner_id is not None:
-                owner_color = self.state.players[prov.owner_id].color
-                fill_color = tuple((c + o) // 2 for c, o in zip(fill_color, owner_color))
-
             pygame.draw.polygon(self.screen, fill_color, poly)
             pygame.draw.polygon(self.screen, border, poly, 1)
+
+            self.draw_terrain_decoration(prov)
 
             if prov.id in valid_targets:
                 pygame.draw.polygon(self.screen, HIGHLIGHT_COLOR, poly, 3)
@@ -270,6 +311,21 @@ class Game:
                 army_color = self.state.players[prov.army.owner_id].color
                 pygame.draw.circle(self.screen, (15, 15, 15), (cx, cy), 7)
                 pygame.draw.circle(self.screen, army_color, (cx, cy), 5)
+
+        # Zweiter Durchgang: farbige Grenzlinien dort, wo ein Reich an
+        # ein anderes, an neutrales Land oder an Meer grenzt - zeichnet
+        # so den Umriss jedes Territoriums in dessen Spielerfarbe nach.
+        for prov in provinces.values():
+            if prov.is_sea or prov.owner_id is None:
+                continue
+            owner_color = self.state.players[prov.owner_id].color
+            for neighbor_id, edge_points in prov.edges:
+                neighbor_owner = (
+                    provinces[neighbor_id].owner_id if neighbor_id is not None else None
+                )
+                if neighbor_owner != prov.owner_id:
+                    screen_points = [self.to_screen(p) for p in edge_points]
+                    pygame.draw.lines(self.screen, owner_color, False, screen_points, 4)
 
         self.screen.set_clip(None)
 
@@ -517,6 +573,88 @@ class Game:
     def _point_in_open_tome(self, pos):
         return self.tome_open and TOME_OPEN_RECT.collidepoint(pos)
 
+    # ---------------- Zeichnen: Waage, Muenzen & Kraemerladen ----------------
+    def draw_shop(self):
+        player = self.state.current_player()
+
+        if not self.shop_open:
+            theme.draw_scale_icon(self.screen, SCALE_RECT, self.font_tiny, "Handel")
+            btn = Button(SCALE_RECT, "", self.toggle_shop)
+            self.buttons.append(btn)
+            theme.draw_coin_stack(self.screen, COIN_RECT, player.gold, self.font_tiny)
+            return
+
+        self.screen.blit(self.shop_texture, SHOP_OPEN_RECT)
+
+        x = SHOP_OPEN_RECT.x + 30
+        y = SHOP_OPEN_RECT.y + int(SHOP_OPEN_RECT.height * 0.12) + 20
+        right = SHOP_OPEN_RECT.right - 30
+
+        title = self.font_title.render("Beim Kraemer", True, (248, 240, 220))
+        self.screen.blit(title, (x, y))
+
+        close_rect = pygame.Rect(SHOP_OPEN_RECT.right - 44, SHOP_OPEN_RECT.y + 10, 28, 28)
+        close_btn = Button(close_rect, "X", self.toggle_shop)
+        close_btn.draw(self.screen, self.font_small, pygame.mouse.get_pos())
+        self.buttons.append(close_btn)
+        y += 40
+
+        subtitle = self.font_small.render(
+            "Handel & Rohstoffe - {}".format(player.name), True, (230, 222, 200),
+        )
+        self.screen.blit(subtitle, (x, y))
+        y += 34
+
+        res_text = self.font_bold.render(
+            "Gold: {}    Nahrung: {}".format(player.gold, player.food), True, theme.COIN_GOLD,
+        )
+        self.screen.blit(res_text, (x, y))
+        y += 44
+
+        pygame.draw.line(self.screen, (210, 202, 182), (x, y), (right, y), 1)
+        y += 20
+
+        info = self.font_small.render(
+            "Der Kraemer kauft und verkauft Nahrung gegen Gold (mit kleinem Aufschlag):",
+            True, (230, 222, 200),
+        )
+        self.screen.blit(info, (x, y))
+        y += 34
+
+        can_act = player.is_human and self.state.game_over is None
+
+        sell_label = "{} Nahrung verkaufen (+{} Gold)".format(
+            TRADE_SELL_FOOD_AMOUNT, TRADE_SELL_FOOD_GOLD,
+        )
+        sell_enabled = can_act and player.food >= TRADE_SELL_FOOD_AMOUNT
+        sell_btn = Button((x, y, right - x, 34), sell_label, self.do_sell_food, enabled=sell_enabled)
+        sell_btn.draw(self.screen, self.font_small, pygame.mouse.get_pos())
+        self.buttons.append(sell_btn)
+        y += 44
+
+        buy_label = "{} Nahrung kaufen (-{} Gold)".format(
+            TRADE_BUY_FOOD_AMOUNT, TRADE_BUY_FOOD_GOLD,
+        )
+        buy_enabled = can_act and player.gold >= TRADE_BUY_FOOD_GOLD
+        buy_btn = Button((x, y, right - x, 34), buy_label, self.do_buy_food, enabled=buy_enabled)
+        buy_btn.draw(self.screen, self.font_small, pygame.mouse.get_pos())
+        self.buttons.append(buy_btn)
+        y += 50
+
+        note = self.font_tiny.render(
+            "Nuetzlich, um Nahrungsueberschuesse in Gold umzusetzen oder bei",
+            True, (210, 202, 182),
+        )
+        self.screen.blit(note, (x, y))
+        y += 16
+        note2 = self.font_tiny.render(
+            "Mangel schnell Nahrung nachzukaufen.", True, (210, 202, 182),
+        )
+        self.screen.blit(note2, (x, y))
+
+    def _point_in_open_shop(self, pos):
+        return self.shop_open and SHOP_OPEN_RECT.collidepoint(pos)
+
     # ---------------- Zeichnen: Rundenknopf & Ereignisse ----------------
     def draw_end_turn(self):
         player = self.state.current_player()
@@ -585,7 +723,21 @@ class Game:
 
     def toggle_tome(self):
         self.tome_open = not self.tome_open
+        if self.tome_open:
+            self.shop_open = False
         self.move_mode = False
+
+    def toggle_shop(self):
+        self.shop_open = not self.shop_open
+        if self.shop_open:
+            self.tome_open = False
+        self.move_mode = False
+
+    def do_sell_food(self):
+        self.state.sell_food(self.state.current_player())
+
+    def do_buy_food(self):
+        self.state.buy_food(self.state.current_player())
 
     def do_build(self, province, building_id):
         player = self.state.current_player()
@@ -632,7 +784,8 @@ class Game:
                     if event.key == pygame.K_ESCAPE:
                         running = False
                 elif event.type == pygame.MOUSEWHEEL:
-                    self.zoom_at(mouse_pos, event.y)
+                    if not self.tome_open and not self.shop_open:
+                        self.zoom_at(mouse_pos, event.y)
                 elif event.type == pygame.MOUSEBUTTONDOWN:
                     if event.button == 3:
                         self.move_mode = False
@@ -642,16 +795,21 @@ class Game:
                             if btn.handle_click(event.pos):
                                 clicked_button = True
                                 break
-                        if not clicked_button and not self.tome_open:
-                            # Erst merken - ob es ein Klick (Auswahl) oder
-                            # ein Ziehen (Kartenverschieben) wird, zeigt
-                            # sich erst bei der naechsten Mausbewegung.
-                            self.dragging = True
-                            self.drag_moved = False
-                            self.drag_last_pos = event.pos
-                        elif not clicked_button and self.tome_open:
-                            if not self._point_in_open_tome(event.pos):
-                                self.tome_open = False
+                        if not clicked_button:
+                            if self.tome_open:
+                                if not self._point_in_open_tome(event.pos):
+                                    self.tome_open = False
+                            elif self.shop_open:
+                                if not self._point_in_open_shop(event.pos):
+                                    self.shop_open = False
+                            else:
+                                # Erst merken - ob es ein Klick (Auswahl)
+                                # oder ein Ziehen (Kartenverschieben) wird,
+                                # zeigt sich erst bei der naechsten
+                                # Mausbewegung.
+                                self.dragging = True
+                                self.drag_moved = False
+                                self.drag_last_pos = event.pos
                 elif event.type == pygame.MOUSEMOTION:
                     if self.dragging and self.drag_last_pos is not None:
                         dx = event.pos[0] - self.drag_last_pos[0]
@@ -675,6 +833,7 @@ class Game:
             self.draw_province_card()
             self.draw_end_turn()
             self.draw_log()
+            self.draw_shop()
             self.draw_tome()  # zuletzt, damit der aufgeklappte Foliant obenauf liegt
             pygame.display.flip()
             self.clock.tick(30)

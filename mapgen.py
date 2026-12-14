@@ -13,12 +13,19 @@ z. B. Wueste von Savanne, Steppe von gemaessigtem Wald).
 Kein Zufall ohne Seed: Bei gleichem Seed entsteht immer dieselbe Welt,
 inklusive Stadt- und Dorfnamen.
 """
+import math
 import random
 
 from game_data import (
     GRID_COLS, GRID_ROWS, WORLD_W, WORLD_H, LAND_PROVINCES, SEA_PROVINCES,
     CLIMATES,
 )
+
+# Wie viele Zwischenpunkte eine Kante bekommt, um statt einer geraden
+# Linie eine sanft geschwungene (bei Kuesten: deutlich gewelltere) Form
+# zu erhalten. Wird auch von test_game.py verwendet, um zu pruefen,
+# dass sich Nachbarprovinzen exakt dieselben Kantenpunkte teilen.
+EDGE_SUBDIVISIONS = 4
 
 CITY_START = [
     "Al", "Bel", "Cor", "Dun", "El", "Fen", "Gor", "Hel", "Is", "Jor",
@@ -76,6 +83,49 @@ def _generate_name(rng, start_list, end_list):
     return rng.choice(start_list) + rng.choice(end_list)
 
 
+def _wavy_edge(p1, p2, rng, amplitude):
+    """Gibt eine Punktliste von p1 nach p2 zurueck, die statt einer
+    geraden Linie einer sanften, zufaelligen Welle folgt (Amplitude 0
+    ergibt eine gerade Linie). Die Welle beginnt/endet exakt in p1/p2,
+    damit Nachbarprovinzen an dieser Kante weiterhin luecken- und
+    versatzlos aneinanderstossen."""
+    if amplitude <= 0:
+        return [p1, p2]
+    dx, dy = p2[0] - p1[0], p2[1] - p1[1]
+    length = math.hypot(dx, dy)
+    if length < 1e-6:
+        return [p1, p2]
+    nx, ny = -dy / length, dx / length  # Normalenvektor (senkrecht zur Kante)
+    phase = rng.uniform(0, 2 * math.pi)
+    freq = rng.uniform(1.0, 2.1)
+    points = [p1]
+    for i in range(1, EDGE_SUBDIVISIONS + 1):
+        t = i / (EDGE_SUBDIVISIONS + 1)
+        base_x = p1[0] + dx * t
+        base_y = p1[1] + dy * t
+        # sin(t*pi) sorgt dafuer, dass der Versatz an beiden Enden auf 0
+        # ausblendet - die Kante trifft die Eckpunkte exakt.
+        offset = amplitude * math.sin(t * math.pi * freq + phase) * math.sin(t * math.pi)
+        points.append((base_x + nx * offset, base_y + ny * offset))
+    points.append(p2)
+    return points
+
+
+def _edge_amplitude(side_a_is_sea, side_b_is_sea, cell_size):
+    """Bestimmt, wie stark eine Kante gewellt wird: Kuestenlinien
+    (Land/Meer-Grenze oder Kartenrand) deutlich wellig wie eine echte
+    Kueste, Grenzen zwischen zwei Landprovinzen nur sanft geschwungen
+    (wie gewachsene Verwaltungsgrenzen), Grenzen zwischen zwei
+    Meeresfeldern kaum sichtbar, aber nicht perfekt starr."""
+    if side_a_is_sea is None or side_b_is_sea is None:
+        return 0.24 * cell_size  # Kartenrand - wie eine Kueste behandelt
+    if side_a_is_sea != side_b_is_sea:
+        return 0.24 * cell_size  # echte Kuestenlinie
+    if side_a_is_sea:
+        return 0.05 * cell_size  # zwei Meeresfelder
+    return 0.08 * cell_size  # zwei Landprovinzen
+
+
 def generate_world(seed=None):
     """Erzeugt die Weltkarte und gibt eine Liste von Provinz-Beschreibungen
     (als dicts) zurueck, sortiert nach ID 0..GRID_COLS*GRID_ROWS-1."""
@@ -117,17 +167,19 @@ def generate_world(seed=None):
         strength = rng.uniform(1.2, 2.0)
         continents.append((ccx, ccy, radius, strength))
 
+    cell_size = min(WORLD_W / GRID_COLS, WORLD_H / GRID_ROWS)
+
     cells = []
     for row in range(GRID_ROWS):
         for col in range(GRID_COLS):
             idx = row * GRID_COLS + col
-            polygon = [
+            corner_quad = [
                 corners[(row, col)], corners[(row, col + 1)],
                 corners[(row + 1, col + 1)], corners[(row + 1, col)],
             ]
             pos = (
-                sum(p[0] for p in polygon) / 4.0,
-                sum(p[1] for p in polygon) / 4.0,
+                sum(p[0] for p in corner_quad) / 4.0,
+                sum(p[1] for p in corner_quad) / 4.0,
             )
 
             equator_row = (GRID_ROWS - 1) / 2
@@ -142,7 +194,6 @@ def generate_world(seed=None):
 
             cells.append({
                 "id": idx, "row": row, "col": col, "pos": pos,
-                "polygon": polygon,
                 "land_score": land_score, "moist_raw": moist_raw,
                 "dist_from_equator": dist_from_equator,
             })
@@ -151,6 +202,53 @@ def generate_world(seed=None):
     # der Rest bleibt Meer - so stimmt die Anzahl immer exakt.
     ranked = sorted(cells, key=lambda c: c["land_score"], reverse=True)
     land_ids = {c["id"] for c in ranked[:LAND_PROVINCES]}
+
+    def cell_is_sea(row, col):
+        if 0 <= row < GRID_ROWS and 0 <= col < GRID_COLS:
+            return (row * GRID_COLS + col) not in land_ids
+        return None  # ausserhalb der Welt (Kartenrand)
+
+    # Gewellte Kanten statt gerader Linien: fuer jede horizontale und
+    # vertikale Rasterkante genau EINMAL berechnet, damit sich die
+    # beiden angrenzenden Provinzen exakt dieselben Punkte teilen
+    # (lueckenloses Kacheln bleibt erhalten) und Kuesten sichtbar
+    # natuerlicher wirken als Verwaltungsgrenzen im Landesinneren.
+    h_edges = {}  # (row, col) -> Punkte von corners[row,col] nach corners[row,col+1]
+    for row in range(GRID_ROWS + 1):
+        for col in range(GRID_COLS):
+            amp = _edge_amplitude(cell_is_sea(row - 1, col), cell_is_sea(row, col), cell_size)
+            h_edges[(row, col)] = _wavy_edge(corners[(row, col)], corners[(row, col + 1)], rng, amp)
+
+    v_edges = {}  # (row, col) -> Punkte von corners[row,col] nach corners[row+1,col]
+    for row in range(GRID_ROWS):
+        for col in range(GRID_COLS + 1):
+            amp = _edge_amplitude(cell_is_sea(row, col - 1), cell_is_sea(row, col), cell_size)
+            v_edges[(row, col)] = _wavy_edge(corners[(row, col)], corners[(row + 1, col)], rng, amp)
+
+    def build_polygon_and_edges(row, col):
+        top = h_edges[(row, col)]
+        right = v_edges[(row, col + 1)]
+        bottom_rev = list(reversed(h_edges[(row + 1, col)]))
+        left_rev = list(reversed(v_edges[(row, col)]))
+
+        # Fuellpolygon: einmal rundherum, ohne doppelte Eckpunkte.
+        poly = top + right[1:] + bottom_rev[1:] + left_rev[1:]
+        if poly[-1] == poly[0]:
+            poly = poly[:-1]
+
+        # Einzelne Kanten (fuer Grenzlinien); die Richtung ist fuers
+        # Zeichnen egal, Hauptsache es sind exakt dieselben Punkte wie
+        # beim jeweiligen Nachbarn.
+        idx = row * GRID_COLS + col
+        top_n = (idx - GRID_COLS) if row > 0 else None
+        bottom_n = (idx + GRID_COLS) if row < GRID_ROWS - 1 else None
+        left_n = (idx - 1) if col > 0 else None
+        right_n = (idx + 1) if col < GRID_COLS - 1 else None
+        edges = [
+            (top_n, top), (right_n, right),
+            (bottom_n, h_edges[(row + 1, col)]), (left_n, v_edges[(row, col)]),
+        ]
+        return poly, edges
 
     moist_values = [c["moist_raw"] for c in cells]
     m_min, m_max = min(moist_values), max(moist_values)
@@ -163,8 +261,9 @@ def generate_world(seed=None):
     provinces = []
     for c in cells:
         is_sea = c["id"] not in land_ids
+        polygon, edges = build_polygon_and_edges(c["row"], c["col"])
         entry = {
-            "id": c["id"], "pos": c["pos"], "polygon": c["polygon"],
+            "id": c["id"], "pos": c["pos"], "polygon": polygon, "edges": edges,
             "row": c["row"], "col": c["col"],
             "is_sea": is_sea, "neighbors": [],
         }
@@ -182,12 +281,29 @@ def generate_world(seed=None):
                 for _ in range(village_count)
             ]
 
+            # Ein paar kleine, feste Versatzpunkte fuers Zeichnen von
+            # Gelaende-Symbolen (Baeume, Duenen, Grasbueschel, ...) je
+            # nach Klima - sorgt fuer eine natuerlichere, detailreichere
+            # Kartenoptik statt reiner Flaechenfarbe. Einmal erzeugt und
+            # gespeichert, damit sie bei jedem Frame gleich bleiben.
+            deco_count = rng.randint(2, 4)
+            decorations = [
+                (rng.uniform(-0.3, 0.3) * cell_size, rng.uniform(-0.3, 0.3) * cell_size)
+                for _ in range(deco_count)
+            ]
+
             entry.update({
                 "climate": climate,
                 "area": area,
                 "city_name": city_name,
                 "village_names": village_names,
+                "decorations": decorations,
             })
+        else:
+            entry["decorations"] = [
+                (rng.uniform(-0.3, 0.3) * cell_size, rng.uniform(-0.3, 0.3) * cell_size)
+                for _ in range(rng.randint(0, 2))
+            ]
         provinces.append(entry)
 
     # Nachbarschaft ueber das zugrunde liegende Raster (4er-Nachbarschaft:

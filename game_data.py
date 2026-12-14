@@ -119,3 +119,10 @@ CLIMATES = {
     },
 }
 SEA_COLOR = (36, 70, 110)
+
+# Handel beim Kraemer: feste Pakete mit leichtem Aufschlag des Haendlers
+# (Verkaufspreis < Kaufpreis), damit die Waage auch einen Zweck hat.
+TRADE_SELL_FOOD_AMOUNT = 10
+TRADE_SELL_FOOD_GOLD = 4
+TRADE_BUY_FOOD_GOLD = 6
+TRADE_BUY_FOOD_AMOUNT = 10

@@ -6,6 +6,7 @@ ueber die Spiel-API gesucht (Besitz, Nachbarschaft, Land/Meer)."""
 from game import GameState
 from game_data import GRID_COLS, GRID_ROWS, LAND_PROVINCES, SEA_PROVINCES
 import mapgen
+from mapgen import EDGE_SUBDIVISIONS
 
 
 def test_world_has_correct_counts():
@@ -68,19 +69,43 @@ def test_climate_distribution_resembles_earth():
 
 
 def test_polygons_tile_without_gaps():
-    """Benachbarte Provinzen muessen sich exakt zwei Eckpunkte teilen,
-    damit die Flaechen auf der Karte lueckenlos aneinanderstossen."""
+    """Benachbarte Provinzen muessen sich die komplette (gewellte)
+    gemeinsame Kante teilen, damit die Flaechen auf der Karte
+    luecken- und versatzlos aneinanderstossen - jede Kante hat
+    EDGE_SUBDIVISIONS Zwischenpunkte plus die beiden Endpunkte."""
     world = mapgen.generate_world(seed=4)
     by_id = {p["id"]: p for p in world}
+    expected_len = EDGE_SUBDIVISIONS + 2
     checked = 0
     for p in world:
         for n_id in p["neighbors"]:
             n = by_id[n_id]
             shared = [pt for pt in p["polygon"] if pt in n["polygon"]]
-            assert len(shared) == 2, (p["id"], n_id, len(shared))
+            assert len(shared) == expected_len, (p["id"], n_id, len(shared))
             checked += 1
     assert checked > 0
-    print("OK: Alle Provinzflaechen teilen sich exakt die Eckpunkte mit ihren Nachbarn")
+    print("OK: Alle Provinzflaechen teilen sich die komplette gewellte Kante mit ihren Nachbarn")
+
+
+def test_edges_match_between_neighbors():
+    """Die in 'edges' gespeicherte Grenzlinie zu einem Nachbarn muss mit
+    der Grenzlinie identisch sein, die der Nachbar fuer die Gegenrichtung
+    speichert (fuer die farbigen Territoriums-Grenzlinien wichtig)."""
+    world = mapgen.generate_world(seed=5)
+    by_id = {p["id"]: p for p in world}
+    checked = 0
+    for p in world:
+        for neighbor_id, points in p["edges"]:
+            if neighbor_id is None:
+                continue
+            neighbor = by_id[neighbor_id]
+            neighbor_points_for_p = next(
+                pts for nid, pts in neighbor["edges"] if nid == p["id"]
+            )
+            assert set(points) == set(neighbor_points_for_p), (p["id"], neighbor_id)
+            checked += 1
+    assert checked > 0
+    print("OK: Gespeicherte Kanten stimmen zwischen beiden Nachbarn exakt ueberein")
 
 
 def test_neighbors_are_symmetric_and_grid_based():
@@ -167,13 +192,59 @@ def test_movement_blocks_sea_and_allows_land():
     print("OK: Bewegung auf Meeresfelder wird blockiert, auf Landfelder funktioniert sie")
 
 
+def test_trade_sell_and_buy_food():
+    gs = GameState(seed=8, map_seed=8)
+    player = gs.current_player()
+    player.gold = 50
+    player.food = 25
+
+    ok, msg = gs.sell_food(player)
+    assert ok, msg
+    assert player.food == 15
+    assert player.gold == 54
+
+    player.food = 1
+    ok2, msg2 = gs.sell_food(player)
+    assert not ok2  # nicht genug Nahrung
+
+    player.gold = 3
+    ok3, msg3 = gs.buy_food(player)
+    assert not ok3  # nicht genug Gold
+
+    player.gold = 20
+    ok4, msg4 = gs.buy_food(player)
+    assert ok4, msg4
+    assert player.gold == 14
+    assert player.food == 11
+    print("OK: Handel beim Kraemer (Nahrung kaufen/verkaufen) funktioniert korrekt")
+
+
 def test_full_turn_cycle_and_ai():
     gs = GameState(seed=3, map_seed=3)
     assert gs.current_player().id == 0
-    gs.end_turn()  # Spieler -> KI, KI-Zug laeuft automatisch
+    gs.end_turn()  # Spieler -> KI (handelt + beendet ihren Zug automatisch) -> zurueck zum Spieler
+    assert gs.current_player().id == 0 or gs.game_over is not None
     gs.end_turn()
-    assert gs.turn_number >= 1
+    assert gs.turn_number >= 2 or gs.game_over is not None
     print("OK: Rundenwechsel inkl. KI-Zug laeuft ohne Fehler durch (grosse Karte)")
+
+
+def test_ai_ends_its_own_turn_over_many_rounds():
+    """Regressionstest fuer den frueheren Hänger: nach end_turn() muss
+    die KI ihren Zug automatisch mitbeenden, so dass die Kontrolle
+    direkt zum menschlichen Spieler zurueckkehrt - auch ueber viele
+    aufeinanderfolgende Runden hinweg, ohne dass das Spiel bei der KI
+    stecken bleibt."""
+    gs = GameState(seed=11, map_seed=11)
+    for _ in range(25):
+        if gs.game_over is not None:
+            break
+        gs.end_turn()
+        assert gs.current_player().is_human or gs.game_over is not None, (
+            "Nach end_turn() sollte entweder wieder der Mensch am Zug sein "
+            "oder das Spiel beendet sein - die KI darf nicht haengen bleiben."
+        )
+    print("OK: Die KI beendet ihren Zug ueber viele Runden hinweg zuverlaessig selbst")
 
 
 def test_year_calculation():
@@ -201,12 +272,15 @@ if __name__ == "__main__":
     test_every_land_province_has_city_and_1_to_3_villages()
     test_climate_distribution_resembles_earth()
     test_polygons_tile_without_gaps()
+    test_edges_match_between_neighbors()
     test_neighbors_are_symmetric_and_grid_based()
     test_game_state_builds_on_generated_world()
     test_income_and_research()
     test_research_completes_and_unlocks_building()
     test_movement_blocks_sea_and_allows_land()
+    test_trade_sell_and_buy_food()
     test_full_turn_cycle_and_ai()
+    test_ai_ends_its_own_turn_over_many_rounds()
     test_year_calculation()
     test_turn_limit_ends_game()
     print("\nAlle Tests erfolgreich.")

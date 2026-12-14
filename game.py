@@ -11,6 +11,8 @@ import mapgen
 from game_data import (
     TECH_TREE, BUILDINGS, ERAS, START_YEAR, MAX_TURNS, TURNS_PER_YEAR,
     CLIMATES, GRID_COLS, GRID_ROWS,
+    TRADE_SELL_FOOD_AMOUNT, TRADE_SELL_FOOD_GOLD,
+    TRADE_BUY_FOOD_GOLD, TRADE_BUY_FOOD_AMOUNT,
 )
 from models import Province, Player, Army, Building, City, Village
 
@@ -32,7 +34,8 @@ class GameState:
         for pdata in world:
             if pdata["is_sea"]:
                 prov = Province(
-                    pdata["id"], pdata["pos"], pdata["polygon"], pdata["neighbors"],
+                    pdata["id"], pdata["pos"], pdata["polygon"],
+                    pdata["edges"], pdata["decorations"], pdata["neighbors"],
                     is_sea=True,
                 )
             else:
@@ -43,7 +46,8 @@ class GameState:
                     pdata["area"], villages,
                 )
                 prov = Province(
-                    pdata["id"], pdata["pos"], pdata["polygon"], pdata["neighbors"],
+                    pdata["id"], pdata["pos"], pdata["polygon"],
+                    pdata["edges"], pdata["decorations"], pdata["neighbors"],
                     is_sea=False, city=city,
                 )
             self.provinces[prov.id] = prov
@@ -175,6 +179,25 @@ class GameState:
             player.name, self.building_defs[building_id].name, province.name))
         return True, "Gebaut."
 
+    # ---------- Handel beim Kraemer ----------
+    def sell_food(self, player):
+        if player.food < TRADE_SELL_FOOD_AMOUNT:
+            return False, "Nicht genug Nahrung zum Verkaufen."
+        player.food -= TRADE_SELL_FOOD_AMOUNT
+        player.gold += TRADE_SELL_FOOD_GOLD
+        self.add_log("{} verkauft {} Nahrung fuer {} Gold.".format(
+            player.name, TRADE_SELL_FOOD_AMOUNT, TRADE_SELL_FOOD_GOLD))
+        return True, "Verkauft."
+
+    def buy_food(self, player):
+        if player.gold < TRADE_BUY_FOOD_GOLD:
+            return False, "Nicht genug Gold zum Kaufen."
+        player.gold -= TRADE_BUY_FOOD_GOLD
+        player.food += TRADE_BUY_FOOD_AMOUNT
+        self.add_log("{} kauft {} Nahrung fuer {} Gold.".format(
+            player.name, TRADE_BUY_FOOD_AMOUNT, TRADE_BUY_FOOD_GOLD))
+        return True, "Gekauft."
+
     # ---------- Armeen & Kampf ----------
     def move_army(self, player, army, target_province_id):
         if army.owner_id != player.id:
@@ -264,28 +287,40 @@ class GameState:
 
     # ---------- Runden ----------
     def end_turn(self):
+        """Beendet den Zug des aktuellen Spielers. Ist der naechste
+        Spieler eine KI, handelt sie sofort und beendet ihren Zug
+        ebenfalls automatisch - das setzt sich fort, bis wieder ein
+        menschlicher Spieler am Zug ist oder das Spiel endet. So muss
+        man nicht nach jeder KI fuer sie extra klicken, und ganze
+        Partien lassen sich auch automatisiert ueber viele Runden
+        durchspielen/testen."""
         if self.game_over is not None:
             return
 
-        self.current_player_index = (self.current_player_index + 1) % len(self.players)
-        if self.current_player_index == 0:
-            self.turn_number += 1
+        while True:
+            self.current_player_index = (self.current_player_index + 1) % len(self.players)
+            if self.current_player_index == 0:
+                self.turn_number += 1
 
-        self._check_turn_limit()
-        if self.game_over is not None:
-            return
+            self._check_turn_limit()
+            if self.game_over is not None:
+                return
 
-        next_player = self.current_player()
-        self.collect_income(next_player)
-        for prov in self.player_provinces(next_player.id):
-            if prov.army:
-                prov.army.reset_moves()
+            next_player = self.current_player()
+            self.collect_income(next_player)
+            for prov in self.player_provinces(next_player.id):
+                if prov.army:
+                    prov.army.reset_moves()
 
-        self.add_log("Jahr {} (Runde {}/{}) - {} ist am Zug.".format(
-            self.current_year(), self.turn_number, self.max_turns, next_player.name))
+            self.add_log("Jahr {} (Runde {}/{}) - {} ist am Zug.".format(
+                self.current_year(), self.turn_number, self.max_turns, next_player.name))
 
-        if not next_player.is_human and self.game_over is None:
+            if next_player.is_human:
+                return
+
             self.run_ai_turn(next_player)
+            # Schleife laeuft weiter: die KI beendet ihren eigenen Zug
+            # jetzt automatisch mit, statt haengen zu bleiben.
 
     def run_ai_turn(self, player):
         """Sehr einfache KI: zufaellig forschen, bauen und angreifen."""

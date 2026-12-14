@@ -8,6 +8,27 @@ Ein rundenbasierter Strategiespiel-Prototyp, inspiriert von:
 Zeitlich angesiedelt zwischen 1300 und 1800 n. Chr. (drei Zeitalter:
 Spaetmittelalter, Renaissance, Fruehe Neuzeit).
 
+## Kartenoptik & Layout (Stand: natuerlichere Karte)
+
+- Die Karte nimmt bewusst nicht die ganze Tischflaeche ein: **3/4 der
+  Breite, 4/5 der Hoehe** - ringsum bleibt Holz sichtbar, rechts
+  entsteht eine eigene Spalte fuer Pergament, Foliant, Waage,
+  Muenzstapel und Rundenknopf (einheitliche Breite, gleichmaessige
+  Abstaende).
+- **Natuerlichere Kuesten/Grenzen**: Provinz- und Kuestenlinien sind
+  nicht mehr scharfkantig, sondern sanft geschwungen (Kuesten deutlich
+  welliger als Grenzen im Landesinneren) - wirkt wie eine echte
+  historische Landkarte statt eines Rasters.
+- **Territorien als farbige Grenzlinien**: Die Zugehoerigkeit einer
+  Provinz zu einem Reich wird nicht mehr in die Flaeche eingefaerbt,
+  sondern als dicke farbige Linie um das jeweilige Staatsgebiet gezogen
+  (wie die politische Grenze auf einer physischen Karte). Die
+  Gelaendefarbe (Klimazone) bleibt dadurch rein und gut lesbar.
+- **Detailreichere Texturen**: kleine, klimaabhaengige
+  Gelaende-Symbole (Baeumchen, Grasbueschel, Duenenboegen,
+  Schneekristalle, Wellenlinien auf dem Meer) - erscheinen automatisch,
+  sobald man etwas hineinzoomt.
+
 ## Die Weltkarte
 
 Die Karte wird bei jedem Spielstart **prozedural erzeugt** (siehe
@@ -55,6 +76,12 @@ gestaltet und laeuft im Vollbild bei 1920 x 1080 Pixeln:
 - **Ereignis-Log als gefaltete Zeitung** ("Der Reichsbote") unten auf
   dem Tisch: Kopfzeile ueber beide Spalten, darunter die letzten
   Ereignisse zweispaltig mit einer Faltung in der Mitte.
+- **Kaufmannswaage** unten rechts (oberhalb des Rundenknopfs): ein
+  Klick oeffnet den Kraemerladen, ein Handelsfenster im Laden-Stil
+  (Regal mit Saecken/Kruegen, hoelzerne Theke). Dort lässt sich
+  Nahrung gegen Gold kaufen oder verkaufen (mit kleinem Aufschlag des
+  Haendlers). Darunter liegt ein **Muenzstapel**, der das aktuelle
+  Vermoegen (Gold) anzeigt.
 
 **Karte zoomen & verschieben:** Mausrad zoomt (vom Komplettueberblick
 ueber alle Provinzen bis auf ca. 3x3 Provinzen heran), zentriert auf
@@ -120,6 +147,17 @@ Bedienpanel rechts.
 - `main.py` - die Pygame-Oberflaeche (Zeichnen, Mausklicks).
 - `test_game.py` - automatisierte Tests der Spiellogik
   (`python test_game.py`).
+
+## Hinweis: KI beendet ihren Zug jetzt automatisch
+
+Frueher blieb das Spiel nach einem Klick auf "Runde beenden" quasi bei
+der KI "haengen" (sie handelte, beendete ihren eigenen Zug aber nie,
+der Knopf ist nur fuer menschliche Spieler aktiv). Das ist behoben:
+`end_turn()` laeuft jetzt so lange automatisch weiter, bis wieder ein
+menschlicher Spieler am Zug ist oder das Spiel endet - ein einziger
+Klick auf "Runde beenden" reicht also, auch um ganze Partien ueber
+viele Runden hinweg automatisiert zu testen (siehe
+`test_ai_ends_its_own_turn_over_many_rounds` in `test_game.py`).
 
 ## Naechste sinnvolle Ausbaustufen
 
