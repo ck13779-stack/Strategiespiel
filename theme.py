@@ -28,11 +28,13 @@ WATCH_FACE = (238, 228, 200)
 WATCH_INK = (60, 42, 26)
 
 
-def generate_wood_texture(width, height, seed=1):
+def generate_wood_texture(width, height, seed=1, detail=1.0):
     """Holzmaserung: horizontale, leicht wellige Streifen in Brauntoenen
     plus ein paar dunklere 'Astloch'-Flecken. Wird einmal erzeugt und
     danach als fertige Flaeche wiederverwendet (guenstig fuers Zeichnen
-    bei 30 Bildern pro Sekunde)."""
+    bei 30 Bildern pro Sekunde). 'detail' kommt aus den Grafikoptionen
+    und skaliert, wie viele Maserungslinien/Astloecher gezeichnet
+    werden (niedriger = weniger Zeichenaufwand, einfacheres Bild)."""
     rng = random.Random(seed)
     surface = pygame.Surface((width, height))
     surface.fill(WOOD_BASE)
@@ -48,7 +50,7 @@ def generate_wood_texture(width, height, seed=1):
         y += band_height
 
     # Wellenlinien als Maserung
-    for _ in range(26):
+    for _ in range(max(4, int(26 * detail))):
         y0 = rng.uniform(0, height)
         amp = rng.uniform(4, 14)
         freq = rng.uniform(0.01, 0.03)
@@ -62,7 +64,7 @@ def generate_wood_texture(width, height, seed=1):
             pygame.draw.lines(surface, shade, False, points, 2)
 
     # ein paar Astloecher
-    for _ in range(5):
+    for _ in range(max(1, int(5 * detail))):
         cx = rng.uniform(0.1, 0.9) * width
         cy = rng.uniform(0.1, 0.9) * height
         r = rng.uniform(5, 10)
@@ -78,14 +80,15 @@ def generate_wood_texture(width, height, seed=1):
     return surface
 
 
-def generate_parchment_texture(width, height, seed=2):
+def generate_parchment_texture(width, height, seed=2, detail=1.0):
     """Pergament-Textur: heller Grundton, feine Sprenkel und ein
-    dunklerer, leicht unregelmaessiger Rand (angedeutete Alterung)."""
+    dunklerer, leicht unregelmaessiger Rand (angedeutete Alterung).
+    'detail' (Grafikoptionen) skaliert die Sprenkeldichte."""
     rng = random.Random(seed)
     surface = pygame.Surface((width, height))
     surface.fill(PARCHMENT_BASE)
 
-    for _ in range(width * height // 180):
+    for _ in range(max(0, int(width * height // 180 * detail))):
         x = rng.uniform(0, width)
         y = rng.uniform(0, height)
         shade = rng.uniform(-1, 1)
@@ -175,16 +178,17 @@ NEWSPAPER_FOLD_SHADOW = (140, 136, 122)
 NEWSPAPER_INK = (40, 36, 30)
 
 
-def generate_newspaper_texture(width, height, seed=3):
+def generate_newspaper_texture(width, height, seed=3, detail=1.0):
     """Eine gefaltete Zeitung: etwas kuehleres, grau-weisses Papier als
     Pergament, mit einer Faltung in der Mitte (Schattenverlauf) und
     angedeuteten Druckfarben-Sprenkeln. Text (Schlagzeilen/Meldungen)
-    wird separat darueber gezeichnet, da er sich pro Runde aendert."""
+    wird separat darueber gezeichnet, da er sich pro Runde aendert.
+    'detail' (Grafikoptionen) skaliert die Sprenkeldichte."""
     rng = random.Random(seed)
     surface = pygame.Surface((width, height))
     surface.fill(NEWSPAPER_BASE)
 
-    for _ in range(width * height // 140):
+    for _ in range(max(0, int(width * height // 140 * detail))):
         x = rng.uniform(0, width)
         y = rng.uniform(0, height)
         shade = rng.uniform(-1, 1)
@@ -287,15 +291,17 @@ def draw_coin_stack(surface, rect, amount, font):
     surface.blit(text, text_rect)
 
 
-def generate_shop_background(width, height, seed=15):
+def generate_shop_background(width, height, seed=15, detail=1.0):
     """Hintergrund fuer das aufgeklappte Handelsfenster im Stil eines
     Kraemerladens: hoelzerne Ladentheke, ein Regalbrett mit Saecken und
-    Krügen als einfache Silhouetten."""
+    Krügen als einfache Silhouetten. 'detail' (Grafikoptionen) skaliert
+    die Anzahl der Regal-Gegenstaende und der Thekenmaserung."""
     rng = random.Random(seed)
     surface = pygame.Surface((width, height))
     surface.fill(SHOP_COUNTER)
 
-    for y in range(0, height, 14):
+    line_step = max(10, int(14 / max(0.3, detail)))
+    for y in range(0, height, line_step):
         shade = rng.uniform(-1, 1)
         c = tuple(max(0, min(255, int(SHOP_COUNTER[i] + shade * 10))) for i in range(3))
         pygame.draw.line(surface, c, (0, y), (width, y), 2)
@@ -304,6 +310,7 @@ def generate_shop_background(width, height, seed=15):
     pygame.draw.rect(surface, SHOP_WOOD_DARK, (0, shelf_y, width, 10))
     pygame.draw.rect(surface, SHOP_WOOD, (0, shelf_y, width, 4))
 
+    gap_scale = max(0.5, 1.6 - detail)  # weniger Detail -> groessere Luecken, weniger Gegenstaende
     item_x = 24
     while item_x < width - 40:
         kind = rng.choice(["sack", "jar", "jar"])
@@ -312,7 +319,7 @@ def generate_shop_background(width, height, seed=15):
             sack_rect = pygame.Rect(item_x, shelf_y - h, w, h)
             pygame.draw.ellipse(surface, (134, 100, 62), sack_rect)
             pygame.draw.ellipse(surface, (100, 72, 42), sack_rect, 2)
-            item_x += w + rng.randint(14, 26)
+            item_x += w + int(rng.randint(14, 26) * gap_scale)
         else:
             w, h = rng.randint(18, 26), rng.randint(22, 30)
             jar_rect = pygame.Rect(item_x, shelf_y - h, w, h)
@@ -320,7 +327,7 @@ def generate_shop_background(width, height, seed=15):
             pygame.draw.rect(surface, (120, 112, 92), jar_rect, 1, border_radius=4)
             lid_rect = pygame.Rect(item_x - 2, shelf_y - h - 5, w + 4, 7)
             pygame.draw.rect(surface, SHOP_WOOD_DARK, lid_rect, border_radius=2)
-            item_x += w + rng.randint(14, 26)
+            item_x += w + int(rng.randint(14, 26) * gap_scale)
 
     pygame.draw.rect(surface, SHOP_WOOD_DARK, surface.get_rect(), 3)
     return surface
@@ -369,6 +376,106 @@ def draw_terrain_symbol(surface, center, scale, climate):
             rad = math.radians(ang)
             dx, dy = math.cos(rad) * r, math.sin(rad) * r
             pygame.draw.line(surface, (225, 235, 240), (cx - dx, cy - dy), (cx + dx, cy + dy), max(1, int(s * 0.8)))
+
+
+CITY_INK = (58, 42, 26)
+CITY_STONE = (142, 134, 120)
+CITY_STONE_DARK = (96, 90, 78)
+CITY_ROOF = (120, 48, 40)
+
+
+def draw_city_icon(surface, center, scale):
+    """Ein kleines, gestaltetes Burg-Symbol fuer die Stadt einer
+    Provinz: zwei Tuerme mit Zinnen und ein Torbau dazwischen. 'scale'
+    ist die aktuelle Kartenzoomstufe, das Symbol waechst beim
+    Hineinzoomen mit."""
+    cx, cy = center
+    s = max(0.9, scale / 1.8)
+
+    base_w, base_h = 11 * s, 7 * s
+    base_rect = pygame.Rect(0, 0, base_w, base_h)
+    base_rect.midbottom = (cx, cy + 1 * s)
+    pygame.draw.rect(surface, CITY_STONE, base_rect)
+    pygame.draw.rect(surface, CITY_INK, base_rect, max(1, int(s * 0.4)))
+
+    gate_w, gate_h = 3.4 * s, 4.2 * s
+    gate_rect = pygame.Rect(0, 0, gate_w, gate_h)
+    gate_rect.midbottom = base_rect.midbottom
+    pygame.draw.rect(surface, CITY_INK, gate_rect, border_radius=max(1, int(s)))
+
+    tower_w, tower_h = 4.4 * s, 10 * s
+    for side in (-1, 1):
+        tower_rect = pygame.Rect(0, 0, tower_w, tower_h)
+        tower_rect.midbottom = (cx + side * base_w * 0.36, base_rect.top + 2 * s)
+        pygame.draw.rect(surface, CITY_STONE_DARK, tower_rect)
+        pygame.draw.rect(surface, CITY_INK, tower_rect, max(1, int(s * 0.4)))
+        # Zinnen
+        crenel_w = tower_w / 3.0
+        for i in range(3):
+            if i == 1:
+                continue
+            cr = pygame.Rect(0, 0, crenel_w * 0.7, 2 * s)
+            cr.midbottom = (tower_rect.left + crenel_w * (i + 0.5), tower_rect.top + 1)
+            pygame.draw.rect(surface, CITY_STONE_DARK, cr)
+        # kleine Rot-Spitze als Dach
+        roof_h = 3 * s
+        pygame.draw.polygon(surface, CITY_ROOF, [
+            (tower_rect.left, tower_rect.top + 1), (tower_rect.right, tower_rect.top + 1),
+            (tower_rect.centerx, tower_rect.top - roof_h),
+        ])
+
+
+def draw_village_icon(surface, center, scale):
+    """Ein kleines Haus-Symbol fuer ein Dorf: Giebeldach plus Wand."""
+    cx, cy = center
+    s = max(0.7, scale / 2.0)
+
+    wall_w, wall_h = 6 * s, 4 * s
+    wall_rect = pygame.Rect(0, 0, wall_w, wall_h)
+    wall_rect.midbottom = (cx, cy + 1 * s)
+    pygame.draw.rect(surface, (196, 176, 140), wall_rect)
+    pygame.draw.rect(surface, CITY_INK, wall_rect, max(1, int(s * 0.35)))
+
+    roof_h = 3.6 * s
+    pygame.draw.polygon(surface, CITY_ROOF, [
+        (wall_rect.left - 1 * s, wall_rect.top), (wall_rect.right + 1 * s, wall_rect.top),
+        (wall_rect.centerx, wall_rect.top - roof_h),
+    ])
+    pygame.draw.polygon(surface, CITY_INK, [
+        (wall_rect.left - 1 * s, wall_rect.top), (wall_rect.right + 1 * s, wall_rect.top),
+        (wall_rect.centerx, wall_rect.top - roof_h),
+    ], max(1, int(s * 0.3)))
+
+
+def hex_corners(center, size):
+    """Eckpunkte eines 'pointy-top'-Sechsecks (Spitze oben/unten) um
+    'center' mit Mittelpunkt-zu-Ecke-Abstand 'size'."""
+    cx, cy = center
+    pts = []
+    for i in range(6):
+        angle = math.radians(60 * i - 30)
+        pts.append((cx + size * math.cos(angle), cy + size * math.sin(angle)))
+    return pts
+
+
+def hex_layout_positions(row_lengths, size):
+    """Positionen (relativ zum Mittelpunkt der gesamten Karte) fuer
+    Sechseck-Felder, zeilenweise nach 'row_lengths' anordnet - durch die
+    unterschiedliche Zeilenlaenge (schmal-breit-schmal) entsteht
+    automatisch ein sechseckiger Gesamtumriss. Gibt eine flache Liste
+    von (x, y) zurueck, in derselben Reihenfolge wie die Baufelder."""
+    hex_w = math.sqrt(3) * size
+    row_h = 1.5 * size
+    total_h = (len(row_lengths) - 1) * row_h
+
+    positions = []
+    for r, length in enumerate(row_lengths):
+        y = r * row_h - total_h / 2
+        row_w = length * hex_w
+        start_x = -row_w / 2 + hex_w / 2
+        for c in range(length):
+            positions.append((start_x + c * hex_w, y))
+    return positions
 
 
 class PocketWatch:

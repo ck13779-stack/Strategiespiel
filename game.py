@@ -18,7 +18,7 @@ from models import Province, Player, Army, Building, City, Village
 
 
 class GameState:
-    def __init__(self, seed=None, map_seed=None):
+    def __init__(self, seed=None, map_seed=None, edge_subdivisions=None):
         if seed is not None:
             random.seed(seed)
 
@@ -30,7 +30,10 @@ class GameState:
         self.turns_per_year = TURNS_PER_YEAR
 
         self.provinces = {}
-        world = mapgen.generate_world(seed=map_seed if map_seed is not None else seed)
+        world = mapgen.generate_world(
+            seed=map_seed if map_seed is not None else seed,
+            edge_subdivisions=edge_subdivisions,
+        )
         for pdata in world:
             if pdata["is_sea"]:
                 prov = Province(
@@ -40,7 +43,10 @@ class GameState:
                 )
             else:
                 climate_def = CLIMATES[pdata["climate"]]
-                villages = [Village(vname, climate_def) for vname in pdata["village_names"]]
+                villages = [
+                    Village(vname, climate_def, offset)
+                    for vname, offset in zip(pdata["village_names"], pdata["village_offsets"])
+                ]
                 city = City(
                     pdata["city_name"], pdata["climate"], climate_def,
                     pdata["area"], villages,
@@ -155,29 +161,52 @@ class GameState:
     def available_techs(self, player):
         return [tid for tid in self.tech_defs if player.can_research(tid, self.tech_defs)]
 
-    # ---------- Gebaeude ----------
-    def buildable_in(self, player, province):
+    # ---------- Gebaeude (Sechseck-Baukarte von Stadt/Dorf) ----------
+    def buildable_in(self, player, settlement):
+        """Welche Gebaeude in dieser Siedlung (Stadt ODER Dorf) noch
+        gebaut werden koennten (Technologie vorhanden, noch nicht
+        gebaut) - unabhaengig davon, ob gerade ein freies Feld frei ist."""
         result = []
         for bid in self.building_defs:
-            if bid not in province.city.buildings and player.has_building_unlocked(bid, self.tech_defs):
+            if bid not in settlement.buildings and player.has_building_unlocked(bid, self.tech_defs):
                 result.append(bid)
         return result
 
-    def build_building(self, player, province, building_id):
+    def build_in_settlement(self, player, province, settlement, building_id, tile_index=None):
+        """Baut ein Gebaeude auf einem Feld der Sechseck-Baukarte einer
+        Stadt oder eines Dorfes. Ohne 'tile_index' wird automatisch das
+        erste freie Feld verwendet (z. B. fuer die KI, der die genaue
+        Position egal ist)."""
         if province.owner_id != player.id:
             return False, "Das ist nicht deine Provinz."
-        if building_id in province.city.buildings:
+        if building_id in settlement.buildings:
             return False, "Dieses Gebaeude existiert hier bereits."
         if not player.has_building_unlocked(building_id, self.tech_defs):
             return False, "Die noetige Technologie fehlt noch."
+
+        if tile_index is None:
+            tile_index = settlement.first_empty_tile()
+            if tile_index is None:
+                return False, "Keine freie Baustelle mehr."
+        elif not (0 <= tile_index < settlement.grid_size):
+            return False, "Ungueltiges Baufeld."
+        elif settlement.grid[tile_index] is not None:
+            return False, "Dieses Feld ist bereits bebaut."
+
         cost = self.building_defs[building_id].cost
         if player.gold < cost:
             return False, "Nicht genug Gold."
+
         player.gold -= cost
-        province.city.buildings.append(building_id)
-        self.add_log("{} baut {} in {}.".format(
-            player.name, self.building_defs[building_id].name, province.name))
+        settlement.place_building(tile_index, building_id)
+        self.add_log("{} baut {} in {} ({}).".format(
+            player.name, self.building_defs[building_id].name, settlement.name, province.name))
         return True, "Gebaut."
+
+    def build_building(self, player, province, building_id):
+        """Kurzform fuer den Bau in der STADT einer Provinz (nutzt
+        automatisch das erste freie Feld) - vor allem fuer die KI."""
+        return self.build_in_settlement(player, province, province.city, building_id)
 
     # ---------- Handel beim Kraemer ----------
     def sell_food(self, player):
@@ -330,7 +359,7 @@ class GameState:
                 self.start_research(player, random.choice(options))
 
         for prov in self.player_provinces(player.id):
-            buildable = self.buildable_in(player, prov)
+            buildable = self.buildable_in(player, prov.city)
             if buildable:
                 bid = random.choice(buildable)
                 if player.gold >= self.building_defs[bid].cost:

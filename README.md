@@ -28,6 +28,32 @@ Spaetmittelalter, Renaissance, Fruehe Neuzeit).
   Gelaende-Symbole (Baeumchen, Grasbueschel, Duenenboegen,
   Schneekristalle, Wellenlinien auf dem Meer) - erscheinen automatisch,
   sobald man etwas hineinzoomt.
+- **Staedte und Doerfer als gestaltete Icons**: jede Landprovinz zeigt
+  ihre Stadt als kleines Burg-Symbol (immer sichtbar, auch bei voller
+  Weltuebersicht), die zugehoerigen Doerfer als kleine Haus-Symbole
+  radial darum verteilt (erscheinen beim Hineinzoomen) - statt nur als
+  Text im Pergament.
+
+## Bebaubare Sechseck-Karte von Stadt und Dorf
+
+Im Pergament (oben rechts) sind der Stadtname und die Dorfnamen jetzt
+anklickbare Schaltflaechen. Ein Klick oeffnet die eigene, bebaubare
+Sechseck-Karte dieser Siedlung:
+
+- **Stadt**: 46 Felder (Zeilen 6-10-14-10-6, dadurch ein sechseckiger
+  Umriss).
+- **Dorf**: 23 Felder (Zeilen 3-5-7-5-3) - genau die Haelfte der
+  Stadt-Feldanzahl.
+
+Ein freies (helles) Feld anklicken waehlt es aus, rechts erscheint das
+Baumenue mit allen aktuell verfuegbaren Gebaeuden (abhaengig von
+erforschter Technologie und Gold) - ein Klick darauf errichtet es auf
+dem gewaehlten Feld. Jede Stadt und jedes Dorf hat eine eigene,
+unabhaengige Baukarte: ein Gebaeude kann pro Siedlung nur einmal gebaut
+werden, aber z. B. kann sowohl die Stadt als auch jedes ihrer Doerfer
+unabhaengig voneinander einen Kornspeicher haben. Doerfer tragen damit
+jetzt genauso wie Staedte durch eigene Gebaeude zum Ertrag der
+Provinz bei.
 
 ## Die Weltkarte
 
@@ -49,6 +75,34 @@ Doerfer es werden, haengt von der Provinzgroesse und der Fruchtbarkeit
 der Klimazone ab (z. B. bekommen gemaessigte/tropische Provinzen
 tendenziell mehr Doerfer als Wueste oder Tundra). Stadt- und Dorfnamen
 werden ebenfalls prozedural erzeugt.
+
+## Startbildschirm
+
+Vor dem eigentlichen Spiel erscheint jetzt ein Hauptmenue (`menu.py`)
+mit fuenf Bereichen:
+
+1. **Kartenerzeugung** (Vorschau/Dummy) - Kartengroesse und Weltklima
+   auswaehlbar, wird gespeichert, wirkt sich in dieser Version aber
+   noch nicht auf die erzeugte Welt aus.
+2. **Nation waehlen** (Vorschau/Dummy) - vier Reiche zur Auswahl,
+   ebenfalls gespeichert, aber noch ohne Spielwirkung (du startest
+   aktuell immer als blaues Reich gegen die rote KI).
+3. **Grafikoptionen** (wirksam) - drei Detailstufen (Niedrig/Mittel/
+   Hoch), die echte Auswirkungen haben: Texturdichte (Holz/Pergament/
+   Zeitung/Kraemerladen), Anzahl der Zwischenpunkte an Kuesten-/
+   Provinzgrenzen (glattere Kuesten bei hoeherer Stufe) und ob
+   Gelaende-Symbole gezeichnet werden.
+4. **Audio-Optionen** (wirksam) - drei Schieberegler: Gesamt-, Musik-
+   und Effektlautstaerke. Ein kurzer, prozedural erzeugter Klickton
+   ist beim Klicken sofort hoerbar; die Musik-Lautstaerke ist technisch
+   vorbereitet, sobald ein Musikstueck hinterlegt wird (noch keines
+   vorhanden).
+5. **Handbuch** - kurze, scrollbare Erklaerung aller Funktionen und
+   Mechaniken (Rundenablauf, Karte, Wirtschaft, Forschung, Handel,
+   Militaer, Sieg, Steuerung).
+
+Einstellungen werden automatisch in `settings.json` neben dem
+Programm gespeichert und beim naechsten Start wieder geladen.
 
 ## Optik: Kartentisch
 
@@ -144,9 +198,17 @@ Bedienpanel rechts.
   Pygame-Abhaengigkeit.
 - `game.py` - die Spielregeln: Einkommen, Forschung, Bauen, Bewegung,
   Kampf, Rundenwechsel, einfache KI.
-- `main.py` - die Pygame-Oberflaeche (Zeichnen, Mausklicks).
+- `main.py` - die Pygame-Oberflaeche (Zeichnen, Mausklicks) und der
+  Programmeinstieg (`main()`), der Menue und Spiel verbindet.
+- `menu.py` - der Startbildschirm mit allen fuenf Bereichen.
+- `settings.py` - Einstellungen (Grafik/Audio/Dummy-Auswahlen),
+  Speichern/Laden als `settings.json`.
+- `audio.py` - Lautstaerke-Verwaltung und der prozedural erzeugte
+  Klickton.
 - `test_game.py` - automatisierte Tests der Spiellogik
   (`python test_game.py`).
+- `menu_headless_check.py` / `integration_check.py` - Tests fuer das
+  Menue bzw. den kompletten Start-/Uebergabepfad ins Spiel.
 
 ## Hinweis: KI beendet ihren Zug jetzt automatisch
 

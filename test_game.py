@@ -192,6 +192,75 @@ def test_movement_blocks_sea_and_allows_land():
     print("OK: Bewegung auf Meeresfelder wird blockiert, auf Landfelder funktioniert sie")
 
 
+def test_settlements_have_correct_grid_sizes():
+    gs = GameState(seed=12, map_seed=12)
+    for prov in gs.provinces.values():
+        if prov.is_sea:
+            continue
+        assert prov.city.grid_size == 46
+        assert len(prov.city.grid) == 46
+        for village in prov.city.villages:
+            assert village.grid_size == 23
+            assert len(village.grid) == 23
+    print("OK: Jede Stadt hat 46, jedes Dorf 23 Baufelder (Sechseck-Karte)")
+
+
+def test_build_in_city_and_village_via_tiles():
+    gs = GameState(seed=13, map_seed=13)
+    player = gs.current_player()
+    prov = gs.player_provinces(player.id)[0]
+    gs.start_research(player, "landwirtschaft")
+    player.research_points = 1000
+    gs.advance_research(player)
+    player.gold = 1000
+
+    # Bau auf einem bestimmten Feld in der Stadt
+    ok, msg = gs.build_in_settlement(player, prov, prov.city, "kornspeicher", tile_index=5)
+    assert ok, msg
+    assert prov.city.grid[5] == "kornspeicher"
+    assert "kornspeicher" in prov.city.buildings
+
+    # Dasselbe Feld nochmal bebauen -> abgelehnt
+    ok2, msg2 = gs.build_in_settlement(player, prov, prov.city, "werkstatt", tile_index=5)
+    assert not ok2
+
+    # Dasselbe Gebaeude ein zweites Mal (anderes Feld) -> abgelehnt (schon vorhanden)
+    ok3, msg3 = gs.build_in_settlement(player, prov, prov.city, "kornspeicher", tile_index=6)
+    assert not ok3
+
+    # Bau im DORF (eigene, unabhaengige Baukarte) auf Feld 0
+    village = prov.city.villages[0]
+    ok4, msg4 = gs.build_in_settlement(player, prov, village, "kornspeicher", tile_index=0)
+    assert ok4, msg4
+    assert village.grid[0] == "kornspeicher"
+    assert "kornspeicher" in village.buildings
+    # Die Stadt-Baukarte bleibt davon unberuehrt
+    assert prov.city.grid.count("kornspeicher") == 1
+
+    # Ungueltiger Feldindex wird abgelehnt, nicht mit einer Exception
+    ok5, msg5 = gs.build_in_settlement(player, prov, village, "werkstatt", tile_index=999)
+    assert not ok5
+    print("OK: Bauen auf Sechseck-Feldern funktioniert unabhaengig fuer Stadt und Dorf")
+
+
+def test_village_buildings_increase_its_income():
+    gs = GameState(seed=14, map_seed=14)
+    player = gs.current_player()
+    prov = gs.player_provinces(player.id)[0]
+    village = prov.city.villages[0]
+
+    gs.start_research(player, "landwirtschaft")
+    player.research_points = 1000
+    gs.advance_research(player)
+    player.gold = 1000
+
+    food_before = village.food_income(gs.building_defs)
+    gs.build_in_settlement(player, prov, village, "kornspeicher")
+    food_after = village.food_income(gs.building_defs)
+    assert food_after > food_before
+    print("OK: Ein Gebaeude im Dorf erhoeht gezielt dessen eigenen Ertrag")
+
+
 def test_trade_sell_and_buy_food():
     gs = GameState(seed=8, map_seed=8)
     player = gs.current_player()
@@ -277,6 +346,9 @@ if __name__ == "__main__":
     test_game_state_builds_on_generated_world()
     test_income_and_research()
     test_research_completes_and_unlocks_building()
+    test_settlements_have_correct_grid_sizes()
+    test_build_in_city_and_village_via_tiles()
+    test_village_buildings_increase_its_income()
     test_movement_blocks_sea_and_allows_land()
     test_trade_sell_and_buy_food()
     test_full_turn_cycle_and_ai()

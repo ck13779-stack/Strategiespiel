@@ -120,6 +120,15 @@ CLIMATES = {
 }
 SEA_COLOR = (36, 70, 110)
 
+# Bebaubare Sechseck-Karten von Stadt und Dorf: Feldanzahl je Zeile,
+# symmetrisch angeordnet (schmal oben/unten, breit in der Mitte), damit
+# der Umriss sechseckig wirkt. Stadt = 46 Felder (6+10+14+10+6), Dorf =
+# 23 Felder (3+5+7+5+3) - exakt die Haelfte der Stadt-Feldanzahl.
+CITY_HEX_ROWS = [6, 10, 14, 10, 6]
+VILLAGE_HEX_ROWS = [3, 5, 7, 5, 3]
+assert sum(CITY_HEX_ROWS) == 46
+assert sum(VILLAGE_HEX_ROWS) == 23
+
 # Handel beim Kraemer: feste Pakete mit leichtem Aufschlag des Haendlers
 # (Verkaufspreis < Kaufpreis), damit die Waage auch einen Zweck hat.
 TRADE_SELL_FOOD_AMOUNT = 10

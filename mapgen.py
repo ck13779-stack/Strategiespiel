@@ -83,13 +83,14 @@ def _generate_name(rng, start_list, end_list):
     return rng.choice(start_list) + rng.choice(end_list)
 
 
-def _wavy_edge(p1, p2, rng, amplitude):
+def _wavy_edge(p1, p2, rng, amplitude, n=EDGE_SUBDIVISIONS):
     """Gibt eine Punktliste von p1 nach p2 zurueck, die statt einer
     geraden Linie einer sanften, zufaelligen Welle folgt (Amplitude 0
     ergibt eine gerade Linie). Die Welle beginnt/endet exakt in p1/p2,
     damit Nachbarprovinzen an dieser Kante weiterhin luecken- und
-    versatzlos aneinanderstossen."""
-    if amplitude <= 0:
+    versatzlos aneinanderstossen. 'n' (Anzahl Zwischenpunkte) kommt aus
+    den Grafikoptionen: mehr Punkte = glattere, detailreichere Kuesten."""
+    if amplitude <= 0 or n <= 0:
         return [p1, p2]
     dx, dy = p2[0] - p1[0], p2[1] - p1[1]
     length = math.hypot(dx, dy)
@@ -99,8 +100,8 @@ def _wavy_edge(p1, p2, rng, amplitude):
     phase = rng.uniform(0, 2 * math.pi)
     freq = rng.uniform(1.0, 2.1)
     points = [p1]
-    for i in range(1, EDGE_SUBDIVISIONS + 1):
-        t = i / (EDGE_SUBDIVISIONS + 1)
+    for i in range(1, n + 1):
+        t = i / (n + 1)
         base_x = p1[0] + dx * t
         base_y = p1[1] + dy * t
         # sin(t*pi) sorgt dafuer, dass der Versatz an beiden Enden auf 0
@@ -126,10 +127,13 @@ def _edge_amplitude(side_a_is_sea, side_b_is_sea, cell_size):
     return 0.08 * cell_size  # zwei Landprovinzen
 
 
-def generate_world(seed=None):
+def generate_world(seed=None, edge_subdivisions=None):
     """Erzeugt die Weltkarte und gibt eine Liste von Provinz-Beschreibungen
-    (als dicts) zurueck, sortiert nach ID 0..GRID_COLS*GRID_ROWS-1."""
+    (als dicts) zurueck, sortiert nach ID 0..GRID_COLS*GRID_ROWS-1.
+    'edge_subdivisions' steuert ueber die Grafikoptionen, wie glatt die
+    Kuesten-/Grenzlinien gezeichnet werden (None = Standardwert)."""
     rng = random.Random(seed)
+    n_sub = EDGE_SUBDIVISIONS if edge_subdivisions is None else edge_subdivisions
 
     total_cells = GRID_COLS * GRID_ROWS
     assert total_cells == LAND_PROVINCES + SEA_PROVINCES, \
@@ -217,13 +221,13 @@ def generate_world(seed=None):
     for row in range(GRID_ROWS + 1):
         for col in range(GRID_COLS):
             amp = _edge_amplitude(cell_is_sea(row - 1, col), cell_is_sea(row, col), cell_size)
-            h_edges[(row, col)] = _wavy_edge(corners[(row, col)], corners[(row, col + 1)], rng, amp)
+            h_edges[(row, col)] = _wavy_edge(corners[(row, col)], corners[(row, col + 1)], rng, amp, n_sub)
 
     v_edges = {}  # (row, col) -> Punkte von corners[row,col] nach corners[row+1,col]
     for row in range(GRID_ROWS):
         for col in range(GRID_COLS + 1):
             amp = _edge_amplitude(cell_is_sea(row, col - 1), cell_is_sea(row, col), cell_size)
-            v_edges[(row, col)] = _wavy_edge(corners[(row, col)], corners[(row + 1, col)], rng, amp)
+            v_edges[(row, col)] = _wavy_edge(corners[(row, col)], corners[(row + 1, col)], rng, amp, n_sub)
 
     def build_polygon_and_edges(row, col):
         top = h_edges[(row, col)]
@@ -292,11 +296,22 @@ def generate_world(seed=None):
                 for _ in range(deco_count)
             ]
 
+            # Positionen fuer die Dorf-Symbole: radial um die Stadt
+            # (Provinzmitte) verteilt, damit sich Stadt- und Dorf-Icons
+            # auf der Karte nicht gegenseitig verdecken.
+            village_offsets = []
+            base_angle = rng.uniform(0, 2 * math.pi)
+            for i in range(village_count):
+                angle = base_angle + (2 * math.pi * i / village_count) + rng.uniform(-0.25, 0.25)
+                radius = rng.uniform(0.30, 0.42) * cell_size
+                village_offsets.append((math.cos(angle) * radius, math.sin(angle) * radius))
+
             entry.update({
                 "climate": climate,
                 "area": area,
                 "city_name": city_name,
                 "village_names": village_names,
+                "village_offsets": village_offsets,
                 "decorations": decorations,
             })
         else:

@@ -17,59 +17,98 @@ class Building:
         self.research_bonus = data.get("research_bonus", 0)
 
 
-class Village:
-    """Ein Dorf im Umland einer Stadt. Liefert einen kleinen, vom Klima
-    abhaengigen Grundertrag und hat selbst keine Gebaeude."""
+class Settlement:
+    """Gemeinsame Basis fuer Stadt und Dorf: eine bebaubare Sechseck-
+    Karte aus 'grid_size' Feldern (Stadt: 46, Dorf: 23). Jedes Feld ist
+    entweder leer (None) oder traegt eine Gebaeude-ID. 'buildings' wird
+    aus dem Raster abgeleitet, damit es immer nur eine Quelle der
+    Wahrheit gibt (kein separat gepflegter zweiter Zustand)."""
 
-    def __init__(self, name, climate_def):
+    def __init__(self, name, climate_def, grid_size):
         self.name = name
-        self.food_bonus = round(3 * climate_def["food_mod"])
-        self.gold_bonus = round(1 * climate_def["gold_mod"])
+        self.climate_def = climate_def
+        self.grid_size = grid_size
+        self.grid = [None] * grid_size
+
+    @property
+    def buildings(self):
+        return [b for b in self.grid if b]
+
+    def first_empty_tile(self):
+        try:
+            return self.grid.index(None)
+        except ValueError:
+            return None
+
+    def place_building(self, tile_index, building_id):
+        self.grid[tile_index] = building_id
+
+    def _building_bonus(self, building_defs, attr):
+        return sum(getattr(building_defs[b], attr) for b in self.buildings)
 
 
-class City:
+class Village(Settlement):
+    """Ein Dorf im Umland einer Stadt - kleiner als die Stadt (23 statt
+    46 Baufelder), aber mit demselben Gebaeudesystem. 'offset' ist die
+    Position relativ zur Provinzmitte, an der das Dorf-Icon auf der
+    Karte gezeichnet wird."""
+
+    GRID_SIZE = 23
+    BASE_GOLD = 1
+    BASE_FOOD = 3
+
+    def __init__(self, name, climate_def, offset=(0, 0)):
+        super().__init__(name, climate_def, Village.GRID_SIZE)
+        self.offset = offset
+
+    def gold_income(self, building_defs):
+        base = self.BASE_GOLD + self._building_bonus(building_defs, "gold_bonus")
+        return round(base * self.climate_def["gold_mod"])
+
+    def food_income(self, building_defs):
+        base = self.BASE_FOOD + self._building_bonus(building_defs, "food_bonus")
+        return round(base * self.climate_def["food_mod"])
+
+    def research_income(self, building_defs):
+        return self._building_bonus(building_defs, "research_bonus")
+
+
+class City(Settlement):
     """Die Stadt einer Provinz: Bevoelkerung, Klima/Groesse, Doerfer im
-    Umland und gebaute Gebaeude (Anno-Prinzip)."""
+    Umland und eine eigene bebaubare Sechseck-Karte mit 46 Feldern."""
+
+    GRID_SIZE = 46
 
     def __init__(self, name, climate, climate_def, area, villages=None):
-        self.name = name
+        super().__init__(name, climate_def, City.GRID_SIZE)
         self.population = 1000
         self.climate = climate
-        self.climate_def = climate_def
         self.area = area  # relative Groesse der Provinz, 0.6 - 1.6
         self.villages = villages or []
-        self.buildings = []  # Liste von Gebaeude-IDs
 
     def _area_scale(self):
         return 0.8 + 0.4 * self.area
 
     def gold_income(self, building_defs):
-        base = 5
-        for b_id in self.buildings:
-            base += building_defs[b_id].gold_bonus
+        base = 5 + self._building_bonus(building_defs, "gold_bonus")
         total = round(base * self.climate_def["gold_mod"] * self._area_scale())
-        total += sum(v.gold_bonus for v in self.villages)
+        total += sum(v.gold_income(building_defs) for v in self.villages)
         return total
 
     def food_income(self, building_defs):
-        base = 5
-        for b_id in self.buildings:
-            base += building_defs[b_id].food_bonus
+        base = 5 + self._building_bonus(building_defs, "food_bonus")
         total = round(base * self.climate_def["food_mod"] * self._area_scale())
-        total += sum(v.food_bonus for v in self.villages)
+        total += sum(v.food_income(building_defs) for v in self.villages)
         return total
 
     def research_income(self, building_defs):
-        base = 2
-        for b_id in self.buildings:
-            base += building_defs[b_id].research_bonus
-        return round(base * self._area_scale())
+        base = 2 + self._building_bonus(building_defs, "research_bonus")
+        total = round(base * self._area_scale())
+        total += sum(v.research_income(building_defs) for v in self.villages)
+        return total
 
     def defense(self, building_defs):
-        base = 5
-        for b_id in self.buildings:
-            base += building_defs[b_id].defense_bonus
-        return base
+        return 5 + self._building_bonus(building_defs, "defense_bonus")
 
 
 class Army:

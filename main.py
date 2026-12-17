@@ -19,6 +19,7 @@ Steuerung:
   Folianten.
 - Esc: Spiel beenden (wichtig im Vollbildmodus ohne Fensterrahmen).
 """
+import math
 import sys
 import pygame
 
@@ -27,9 +28,14 @@ from game_data import (
     WORLD_W, WORLD_H, SEA_COLOR,
     TRADE_SELL_FOOD_AMOUNT, TRADE_SELL_FOOD_GOLD,
     TRADE_BUY_FOOD_GOLD, TRADE_BUY_FOOD_AMOUNT,
+    CITY_HEX_ROWS, VILLAGE_HEX_ROWS,
 )
 import theme
 from theme import PocketWatch
+import audio
+from audio import SoundManager
+from settings import Settings
+from menu import MenuApp
 
 WIDTH, HEIGHT = 1920, 1080
 
@@ -67,6 +73,11 @@ TOME_OPEN_RECT = pygame.Rect(0, 0, 920, 760)
 TOME_OPEN_RECT.center = (WIDTH // 2, HEIGHT // 2)
 SHOP_OPEN_RECT = pygame.Rect(0, 0, 720, 560)
 SHOP_OPEN_RECT.center = (WIDTH // 2, HEIGHT // 2)
+SETTLEMENT_RECT = pygame.Rect(0, 0, 980, 740)
+SETTLEMENT_RECT.center = (WIDTH // 2, HEIGHT // 2)
+SETTLEMENT_HEX_AREA = pygame.Rect(0, 0, 620, 620)
+SETTLEMENT_HEX_AREA.topleft = (SETTLEMENT_RECT.x + 30, SETTLEMENT_RECT.y + 70)
+SETTLEMENT_MENU_X = SETTLEMENT_HEX_AREA.right + 30
 
 NEWSPAPER_RECT = pygame.Rect(0, 0, 720, 150)
 NEWSPAPER_RECT.midbottom = (MAP_LEFT + MAP_W // 2, HEIGHT - TABLE_MARGIN + 8)
@@ -89,6 +100,10 @@ INK = theme.WATCH_INK
 
 
 class Button:
+    # Von main() einmal gesetzt, damit jeder Klick einen Ton abspielt,
+    # ohne dass jede einzelne Button-Erstellung ihn mitschleppen muss.
+    sound_manager = None
+
     def __init__(self, rect, label, callback, enabled=True, ink=True):
         self.rect = pygame.Rect(rect)
         self.label = label
@@ -110,6 +125,8 @@ class Button:
 
     def handle_click(self, pos):
         if self.enabled and self.rect.collidepoint(pos):
+            if Button.sound_manager:
+                Button.sound_manager.play_click()
             self.callback()
             return True
         return False
@@ -132,14 +149,12 @@ def point_in_polygon(point, polygon):
 
 
 class Game:
-    def __init__(self):
-        pygame.init()
-        pygame.display.set_caption("Reiche 1300-1800 - Prototyp")
-        try:
-            self.screen = pygame.display.set_mode((WIDTH, HEIGHT), pygame.FULLSCREEN)
-        except pygame.error:
-            self.screen = pygame.display.set_mode((WIDTH, HEIGHT))
-        self.clock = pygame.time.Clock()
+    def __init__(self, screen, clock, settings, sound_manager):
+        self.screen = screen
+        self.clock = clock
+        self.settings = settings
+        self.sound = sound_manager
+        Button.sound_manager = sound_manager
 
         self.font = pygame.font.SysFont("georgia,garamond,arial", 18)
         self.font_small = pygame.font.SysFont("georgia,garamond,arial", 14)
@@ -147,7 +162,10 @@ class Game:
         self.font_title = pygame.font.SysFont("georgia,garamond,arial", 26, bold=True)
         self.font_tiny = pygame.font.SysFont("georgia,garamond,arial", 12)
 
-        self.state = GameState()
+        gp = settings.graphics_params()
+        self.show_decorations = gp["decorations"]
+
+        self.state = GameState(edge_subdivisions=gp["edge_subdivisions"])
         own = self.state.player_provinces(0)
         self.selected_province_id = own[0].id if own else 0
         self.move_mode = False
@@ -155,19 +173,28 @@ class Game:
         self.shop_open = False
         self.buttons = []
 
-        self.wood_texture = theme.generate_wood_texture(WIDTH, HEIGHT, seed=11)
+        # Bebaubare Sechseck-Karte von Stadt/Dorf (siehe open_settlement)
+        self.settlement_open = None  # dict: province, settlement, name, kind, positions
+        self.settlement_selected_tile = None
+
+        self.wood_texture = theme.generate_wood_texture(
+            WIDTH, HEIGHT, seed=11, detail=gp["texture_detail"],
+        )
         self.parchment_rect = pygame.Rect(MAP_LEFT, MAP_TOP, MAP_W, MAP_H)
         self.parchment_texture = theme.generate_parchment_texture(
             self.parchment_rect.width, self.parchment_rect.height, seed=12,
+            detail=gp["texture_detail"],
         )
         self.card_texture = theme.generate_parchment_texture(
-            CARD_RECT.width, CARD_RECT.height, seed=13,
+            CARD_RECT.width, CARD_RECT.height, seed=13, detail=gp["texture_detail"],
         )
         self.newspaper_texture = theme.generate_newspaper_texture(
             NEWSPAPER_RECT.width, NEWSPAPER_RECT.height, seed=14,
+            detail=gp["texture_detail"],
         )
         self.shop_texture = theme.generate_shop_background(
             SHOP_OPEN_RECT.width, SHOP_OPEN_RECT.height, seed=15,
+            detail=gp["texture_detail"],
         )
         self.watch = PocketWatch(WATCH_CENTER, WATCH_RADIUS)
 
@@ -249,13 +276,30 @@ class Game:
     def get_screen_polygon(self, prov):
         return [self.to_screen(pt) for pt in prov.polygon]
 
+    def draw_settlements(self, prov):
+        """Zeichnet die Stadt (immer) und ihre Doerfer (sobald etwas
+        hineingezoomt wird, um bei voller Weltuebersicht nicht zu
+        ueberladen zu wirken) als gestaltete Symbole statt nur als Text
+        im Pergament."""
+        if prov.is_sea:
+            return
+        city_pos = self.to_screen(prov.pos)
+        theme.draw_city_icon(self.screen, city_pos, self.scale)
+
+        if self.scale < self.min_scale * 1.4:
+            return
+        for village in prov.city.villages:
+            dx, dy = village.offset
+            pos = self.to_screen((prov.pos[0] + dx, prov.pos[1] + dy))
+            theme.draw_village_icon(self.screen, pos, self.scale)
+
     def draw_terrain_decoration(self, prov):
         """Kleine Gelaende-Symbole (Baeumchen, Duenen, Grasbueschel, ...)
         an den provinzeigenen, einmal generierten Versatzpunkten - macht
         die Karte detailreicher und natuerlicher statt reiner Flaechenfarbe.
         Bei starkem Herauszoomen (Symbole wuerden nur noch als Pixelbrei
         erscheinen) werden sie der Lesbarkeit halber ausgeblendet."""
-        if self.scale < self.min_scale * 1.8:
+        if not self.show_decorations or self.scale < self.min_scale * 1.8:
             return
         climate = None if prov.is_sea else prov.city.climate
         for dx, dy in prov.decorations:
@@ -300,6 +344,7 @@ class Game:
             pygame.draw.polygon(self.screen, border, poly, 1)
 
             self.draw_terrain_decoration(prov)
+            self.draw_settlements(prov)
 
             if prov.id in valid_targets:
                 pygame.draw.polygon(self.screen, HIGHLIGHT_COLOR, poly, 3)
@@ -380,28 +425,47 @@ class Game:
         y += 8
 
         prov = self.state.provinces[self.selected_province_id]
-        title = self.font_bold.render(prov.name, True, INK)
-        self.screen.blit(title, (x, y))
-        y += 24
 
         if prov.is_sea:
+            title = self.font_bold.render(prov.name, True, INK)
+            self.screen.blit(title, (x, y))
+            y += 24
             info = self.font_small.render("Meeresfeld - ohne Flotte nicht befahrbar.", True, INK)
             self.screen.blit(info, (x, y))
             return
+
+        # Stadtname als Schaltflaeche: oeffnet die Sechseck-Baukarte der Stadt.
+        city_btn = Button(
+            (x, y, right - x, 28), prov.city.name,
+            lambda p=prov: self.open_settlement(p, p.city, p.city.name, "Stadt"),
+        )
+        city_btn.draw(self.screen, self.font_bold, pygame.mouse.get_pos())
+        self.buttons.append(city_btn)
+        y += 32
 
         owner_name = "neutral" if prov.owner_id is None else self.state.players[prov.owner_id].name
         info = self.font_small.render(
             "{}  -  {}".format(owner_name, prov.city.climate_def["name"]), True, INK,
         )
         self.screen.blit(info, (x, y))
-        y += 18
+        y += 20
 
-        villages = ", ".join(v.name for v in prov.city.villages)
-        vtext = self.font_tiny.render(
-            "Doerfer ({}): {}".format(len(prov.city.villages), villages), True, INK,
-        )
-        self.screen.blit(vtext, (x, y))
-        y += 18
+        label = self.font_tiny.render("Doerfer ({}):".format(len(prov.city.villages)), True, INK)
+        self.screen.blit(label, (x, y))
+        vx = x + label.get_width() + 8
+        for village in prov.city.villages:
+            w = self.font_tiny.size(village.name)[0] + 16
+            if vx + w > right:
+                vx = x + label.get_width() + 8
+                y += 22
+            v_btn = Button(
+                (vx, y - 2, w, 20), village.name,
+                lambda p=prov, v=village: self.open_settlement(p, v, v.name, "Dorf"),
+            )
+            v_btn.draw(self.screen, self.font_tiny, pygame.mouse.get_pos())
+            self.buttons.append(v_btn)
+            vx += w + 6
+        y += 24
 
         income = self.font_tiny.render(
             "Ertrag/Runde - Gold {}  Nahrung {}  Forschung {}".format(
@@ -435,21 +499,10 @@ class Game:
             self.buttons.append(btn)
             y += 30
 
-        if prov.owner_id == player.id and player.is_human:
-            buildable = self.state.buildable_in(player, prov)
-            for bid in buildable:
-                if y > CARD_RECT.bottom - 28:
-                    break
-                bdef = self.state.building_defs[bid]
-                label = "{} bauen ({} Gold)".format(bdef.name, bdef.cost)
-                enabled = player.gold >= bdef.cost
-                btn = Button(
-                    (x, y, right - x, 24), label,
-                    lambda b=bid, p=prov: self.do_build(p, b), enabled=enabled,
-                )
-                btn.draw(self.screen, self.font_tiny, pygame.mouse.get_pos())
-                self.buttons.append(btn)
-                y += 27
+        hint = self.font_tiny.render(
+            "Stadt-/Dorfname anklicken: Baukarte oeffnen.", True, theme.PARCHMENT_EDGE,
+        )
+        self.screen.blit(hint, (x, y))
 
     # ---------------- Zeichnen: Folianten ----------------
     def draw_tome(self):
@@ -725,12 +778,14 @@ class Game:
         self.tome_open = not self.tome_open
         if self.tome_open:
             self.shop_open = False
+            self.settlement_open = None
         self.move_mode = False
 
     def toggle_shop(self):
         self.shop_open = not self.shop_open
         if self.shop_open:
             self.tome_open = False
+            self.settlement_open = None
         self.move_mode = False
 
     def do_sell_food(self):
@@ -742,6 +797,148 @@ class Game:
     def do_build(self, province, building_id):
         player = self.state.current_player()
         self.state.build_building(player, province, building_id)
+
+    # ---------------- Bebaubare Sechseck-Karte (Stadt/Dorf) ----------------
+    def open_settlement(self, province, settlement, name, kind):
+        self.settlement_open = {
+            "province": province, "settlement": settlement, "name": name, "kind": kind,
+        }
+        self.settlement_selected_tile = None
+        self.tome_open = False
+        self.shop_open = False
+        self.move_mode = False
+
+    def close_settlement(self):
+        self.settlement_open = None
+        self.settlement_selected_tile = None
+
+    def _settlement_hex_layout(self):
+        info = self.settlement_open
+        rows = CITY_HEX_ROWS if info["kind"] == "Stadt" else VILLAGE_HEX_ROWS
+        max_len = max(rows)
+        size_w = SETTLEMENT_HEX_AREA.width / (max_len * math.sqrt(3))
+        size_h = SETTLEMENT_HEX_AREA.height / (len(rows) * 1.5)
+        size = max(8, min(size_w, size_h) * 0.94)
+        positions = theme.hex_layout_positions(rows, size)
+        center = SETTLEMENT_HEX_AREA.center
+        return size, [(center[0] + dx, center[1] + dy) for dx, dy in positions]
+
+    def do_build_on_tile(self, building_id):
+        if self.settlement_selected_tile is None:
+            return
+        info = self.settlement_open
+        player = self.state.current_player()
+        ok, msg = self.state.build_in_settlement(
+            player, info["province"], info["settlement"], building_id,
+            tile_index=self.settlement_selected_tile,
+        )
+        if ok:
+            self.settlement_selected_tile = None
+
+    def draw_settlement_screen(self):
+        info = self.settlement_open
+        settlement = info["settlement"]
+        player = self.state.current_player()
+
+        theme.draw_open_tome_background(self.screen, SETTLEMENT_RECT)
+
+        title = self.font_title.render(
+            "{} - {} ({} Baufelder)".format(info["kind"], info["name"], settlement.grid_size),
+            True, INK,
+        )
+        self.screen.blit(title, (SETTLEMENT_RECT.x + 30, SETTLEMENT_RECT.y + 20))
+
+        close_rect = pygame.Rect(SETTLEMENT_RECT.right - 44, SETTLEMENT_RECT.y + 14, 28, 28)
+        close_btn = Button(close_rect, "X", self.close_settlement)
+        close_btn.draw(self.screen, self.font_small, pygame.mouse.get_pos())
+        self.buttons.append(close_btn)
+
+        size, positions = self._settlement_hex_layout()
+        self._settlement_hex_positions = positions
+        self._settlement_hex_size = size
+
+        for idx, pos in enumerate(positions):
+            building_id = settlement.grid[idx]
+            corners = theme.hex_corners(pos, size)
+            if building_id:
+                fill = (150, 168, 120)
+            else:
+                fill = (210, 196, 158)
+            pygame.draw.polygon(self.screen, fill, corners)
+            border = (60, 44, 28)
+            width = 1
+            if idx == self.settlement_selected_tile:
+                border = (90, 190, 110)
+                width = 3
+            pygame.draw.polygon(self.screen, border, corners, width)
+
+            if building_id:
+                bdef = self.state.building_defs[building_id]
+                label = self.font_tiny.render(bdef.name[:3], True, (30, 24, 16))
+                self.screen.blit(label, label.get_rect(center=pos))
+
+        # Baumenue rechts neben der Sechseck-Flaeche
+        mx = SETTLEMENT_MENU_X
+        my = SETTLEMENT_RECT.y + 70
+        menu_right = SETTLEMENT_RECT.right - 30
+
+        if self.settlement_selected_tile is not None and settlement.grid[self.settlement_selected_tile]:
+            bid = settlement.grid[self.settlement_selected_tile]
+            info_text = self.font_small.render(
+                "Feld bebaut: {}".format(self.state.building_defs[bid].name), True, INK,
+            )
+            self.screen.blit(info_text, (mx, my))
+            my += 30
+        elif self.settlement_selected_tile is None:
+            hint = self.font_small.render("Ein freies Feld anklicken, um zu bauen.", True, INK)
+            self.screen.blit(hint, (mx, my))
+            my += 30
+        else:
+            label = self.font_bold.render("Was bauen?", True, INK)
+            self.screen.blit(label, (mx, my))
+            my += 30
+
+            buildable = self.state.buildable_in(player, settlement)
+            if not buildable:
+                none_text = self.font_small.render(
+                    "Keine weiteren Gebaeude verfuegbar.", True, theme.PARCHMENT_EDGE,
+                )
+                self.screen.blit(none_text, (mx, my))
+            for bid in buildable:
+                bdef = self.state.building_defs[bid]
+                label_text = "{} ({} Gold)".format(bdef.name, bdef.cost)
+                enabled = player.is_human and player.gold >= bdef.cost and self.state.game_over is None
+                btn = Button(
+                    (mx, my, menu_right - mx, 28), label_text,
+                    lambda b=bid: self.do_build_on_tile(b), enabled=enabled,
+                )
+                btn.draw(self.screen, self.font_small, pygame.mouse.get_pos())
+                self.buttons.append(btn)
+                my += 32
+
+        buildings_label = "Bereits errichtet: " + (
+            ", ".join(self.state.building_defs[b].name for b in settlement.buildings)
+            if settlement.buildings else "keine"
+        )
+        b_text = self.font_tiny.render(buildings_label, True, theme.PARCHMENT_EDGE)
+        self.screen.blit(b_text, (mx, SETTLEMENT_RECT.bottom - 36))
+
+    def _point_in_open_settlement(self, pos):
+        return self.settlement_open is not None and SETTLEMENT_RECT.collidepoint(pos)
+
+    def handle_settlement_click(self, pos):
+        if not hasattr(self, "_settlement_hex_positions"):
+            return
+        settlement = self.settlement_open["settlement"]
+        size = self._settlement_hex_size
+        for idx, center in enumerate(self._settlement_hex_positions):
+            dx, dy = pos[0] - center[0], pos[1] - center[1]
+            if dx * dx + dy * dy <= size * size:
+                if settlement.grid[idx] is None:
+                    self.settlement_selected_tile = idx
+                else:
+                    self.settlement_selected_tile = idx  # zeigt Infotext zum bebauten Feld
+                return
 
     def do_research(self, tech_id):
         player = self.state.current_player()
@@ -784,7 +981,7 @@ class Game:
                     if event.key == pygame.K_ESCAPE:
                         running = False
                 elif event.type == pygame.MOUSEWHEEL:
-                    if not self.tome_open and not self.shop_open:
+                    if not self.tome_open and not self.shop_open and not self.settlement_open:
                         self.zoom_at(mouse_pos, event.y)
                 elif event.type == pygame.MOUSEBUTTONDOWN:
                     if event.button == 3:
@@ -802,6 +999,11 @@ class Game:
                             elif self.shop_open:
                                 if not self._point_in_open_shop(event.pos):
                                     self.shop_open = False
+                            elif self.settlement_open:
+                                if self._point_in_open_settlement(event.pos):
+                                    self.handle_settlement_click(event.pos)
+                                else:
+                                    self.close_settlement()
                             else:
                                 # Erst merken - ob es ein Klick (Auswahl)
                                 # oder ein Ziehen (Kartenverschieben) wird,
@@ -834,13 +1036,39 @@ class Game:
             self.draw_end_turn()
             self.draw_log()
             self.draw_shop()
-            self.draw_tome()  # zuletzt, damit der aufgeklappte Foliant obenauf liegt
+            self.draw_tome()
+            if self.settlement_open:
+                self.draw_settlement_screen()  # zuletzt: liegt ueber allem anderen
             pygame.display.flip()
             self.clock.tick(30)
+        # Kein pygame.quit()/sys.exit() hier - das uebernimmt main(), da nach
+        # dem Spiel kein weiterer Bildschirm (Menue) mehr folgt.
 
-        pygame.quit()
-        sys.exit()
+
+def main():
+    pygame.mixer.pre_init(frequency=audio.SAMPLE_RATE, size=-16, channels=2)
+    pygame.init()
+    pygame.display.set_caption("Reiche 1300-1800")
+    try:
+        screen = pygame.display.set_mode((WIDTH, HEIGHT), pygame.FULLSCREEN)
+    except pygame.error:
+        screen = pygame.display.set_mode((WIDTH, HEIGHT))
+    clock = pygame.time.Clock()
+
+    settings = Settings.load()
+    sound_manager = SoundManager(settings)
+    sound_manager.apply_music_volume()
+    Button.sound_manager = sound_manager
+
+    menu_app = MenuApp(screen, clock, settings, sound_manager)
+    result = menu_app.run()
+
+    if result == "start":
+        Game(screen, clock, settings, sound_manager).run()
+
+    pygame.quit()
+    sys.exit()
 
 
 if __name__ == "__main__":
-    Game().run()
+    main()
